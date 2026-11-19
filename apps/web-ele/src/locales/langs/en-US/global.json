@@ -682,7 +682,9 @@
     "helpRefundNotifyUrl": "No need to copy from WeChat. Leave blank to use platform refund notify URL / storeId",
     "enableRecharge": "Enable top-up",
     "helpEnableRecharge": "Requires payment enabled. When off, all top-up entries are hidden in the mini program (home notice, top-up button, VIP badge, staff privileges, member verification), and merchants cannot top up or verify for customers.",
-    "confirmDisableRecharge": "After disabling top-up, all existing member balances of this store become unusable (no top-up, no verification deduction, and all top-up entries are hidden in the mini program). Balances are not cleared and will work again once re-enabled. Disable anyway?"
+    "confirmDisableRecharge": "After disabling top-up, all existing member balances of this store become unusable (no top-up, no verification deduction, and all top-up entries are hidden in the mini program). Balances are not cleared and will work again once re-enabled. Disable anyway?",
+    "themeCode": "Theme",
+    "helpThemeCode": "Brand color only. Takes effect after customers reopen or switch to this store."
   },
   "printer": {
     "storeName": "Store",
@@ -724,8 +726,17 @@
     "showActivity": "Activity",
     "showContact": "Phone",
     "showOtherBusiness": "Other services",
+    "showLocation": "Location",
     "tip": "Hours, other services and spend-and-save offers stay on their existing pages. Turning a switch off hides that block on the mini-program intro tab.",
     "noStore": "Store not found",
-    "phoneInvalid": "Enter a valid phone number"
+    "phoneInvalid": "Enter a valid phone number",
+    "location": "Location",
+    "locationPlaceholder": "Search an address or building name",
+    "locationSearch": "Locate",
+    "locationClear": "Clear pin",
+    "locationLocated": "Pinned. Drag the marker or tap the map to fine-tune.",
+    "locationHint": "Pick from suggestions for the best accuracy, or tap/drag the map.",
+    "locationMapMissing": "Amap key is missing.",
+    "locationNeedPoint": "Search an address or tap the map first"
   }
 }

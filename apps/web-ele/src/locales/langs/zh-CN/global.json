@@ -701,7 +701,9 @@
     "helpRefundNotifyUrl": "不用去微信后台复制，留空则使用平台退款回调/店铺ID",
     "enableRecharge": "是否接入储值功能",
     "helpEnableRecharge": "需先开启「是否接入支付功能」。关闭后小程序端隐藏所有储值相关入口：首页储值公告栏、我的页储值按钮、储值会员标识、员工储值特权、会员核验等；商家也不能协助顾客储值或核验扣款。",
-    "confirmDisableRecharge": "关闭储值功能后，该店铺当前所有储值会员的余额将无法使用（不能储值、不能核验扣款，小程序端储值入口全部隐藏）。已有余额不会被清零，重新开启后即可恢复正常使用。确认关闭？"
+    "confirmDisableRecharge": "关闭储值功能后，该店铺当前所有储值会员的余额将无法使用（不能储值、不能核验扣款，小程序端储值入口全部隐藏）。已有余额不会被清零，重新开启后即可恢复正常使用。确认关闭？",
+    "themeCode": "小程序主题",
+    "helpThemeCode": "只换品牌色，不改布局。顾客重新进入或切到该店后生效。"
   },
   "printer": {
     "storeName": "所属店铺",
@@ -743,8 +745,17 @@
     "showActivity": "店铺活动",
     "showContact": "联系电话",
     "showOtherBusiness": "其他业务",
+    "showLocation": "店铺位置",
     "tip": "营业时间在「营业设置」维护，其他业务和满减活动仍在原菜单维护。关闭开关后，小程序本店介绍页不再展示对应模块。",
     "noStore": "未找到店铺信息",
-    "phoneInvalid": "请输入正确的联系电话"
+    "phoneInvalid": "请输入正确的联系电话",
+    "location": "店铺位置",
+    "locationPlaceholder": "输入地址，可从联想列表选择，例如：汇和大厦",
+    "locationSearch": "定位",
+    "locationClear": "清除标点",
+    "locationLocated": "已在地图上标点，可再点地图或拖动标记微调",
+    "locationHint": "输入后从下拉联想里选地点最准。也可点「定位」或直接点/拖地图。",
+    "locationMapMissing": "未配置高德地图 Key，无法显示地图。",
+    "locationNeedPoint": "请先搜索地址或在地图上点选位置"
   }
 }

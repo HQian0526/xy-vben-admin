@@ -66,7 +66,20 @@ const uiForm = reactive({
   listBtnText: '预定',
   showSaleNum: 1,
   showDeliveryFee: 1,
+  themeCode: 'teal',
 });
+
+const THEME_OPTIONS = [
+  { code: 'teal', name: '青柠', hint: '通用、茶饮、生鲜', color: '#00a896' },
+  { code: 'orange', name: '暖橙', hint: '美业、烘焙、轻食', color: '#e67e22' },
+  { code: 'red', name: '朱红', hint: '餐饮、零售', color: '#c94c4c' },
+  { code: 'blue', name: '晴空', hint: '社区、预约、服务', color: '#2f7dd1' },
+  { code: 'coffee', name: '岩茶', hint: '咖啡、中式、轻奢', color: '#7a5c4a' },
+];
+
+function normalizeThemeCode(code: string) {
+  return THEME_OPTIONS.some((item) => item.code === code) ? code : 'teal';
+}
 
 function mallUiPreset() {
   return {
@@ -287,6 +300,7 @@ function fillUiForm(detail: any) {
   uiForm.orderBtnText = String(detail.orderBtnText || preset.orderBtnText).trim() || preset.orderBtnText;
   uiForm.homeTabText = String(detail.homeTabText || preset.homeTabText).trim() || preset.homeTabText;
   uiForm.listBtnText = String(detail.listBtnText || preset.listBtnText).trim() || preset.listBtnText;
+  uiForm.themeCode = normalizeThemeCode(String(detail.themeCode || 'teal'));
 }
 
 /**
@@ -350,6 +364,7 @@ const onMiniappTypeChange = (value: number) => {
     storeName: uiForm.storeName,
     enablePay: uiForm.enablePay,
     listBtnText: uiForm.listBtnText || preset.listBtnText,
+    themeCode: uiForm.themeCode,
   });
 };
 
@@ -439,6 +454,7 @@ const confirmUiDialog = async () => {
       orderBtnText,
       homeTabText,
       listBtnText,
+      themeCode: normalizeThemeCode(uiForm.themeCode),
     });
     if (res.code === 200) {
       ElMessage.success($t('global.message.success'));
@@ -652,13 +668,36 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="uiDialogVisible" :title="$t('global.wxConfig.uiDialogTitle')" width="620px" append-to-body
+    <el-dialog v-model="uiDialogVisible" :title="$t('global.wxConfig.uiDialogTitle')" width="720px" append-to-body
       :close-on-click-modal="false">
       <el-form label-width="160px">
         <el-form-item :label="$t('global.wxConfig.storeName')">
           <div class="field-with-tip">
             <span>{{ uiForm.storeName }}</span>
             <el-tooltip :content="$t('global.wxConfig.helpStoreName')" placement="top" popper-class="wx-config-ui-help">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.themeCode')">
+          <div class="field-with-tip field-with-tip--top">
+            <div class="theme-grid">
+              <button
+                v-for="item in THEME_OPTIONS"
+                :key="item.code"
+                type="button"
+                class="theme-card"
+                :class="{ 'theme-card--active': uiForm.themeCode === item.code }"
+                @click="uiForm.themeCode = item.code"
+              >
+                <span class="theme-swatch" :style="{ background: item.color }"></span>
+                <span class="theme-meta">
+                  <span class="theme-name">{{ item.name }}</span>
+                  <span class="theme-hint">{{ item.hint }}</span>
+                </span>
+              </button>
+            </div>
+            <el-tooltip :content="$t('global.wxConfig.helpThemeCode')" placement="top" popper-class="wx-config-ui-help">
               <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
             </el-tooltip>
           </div>
@@ -828,6 +867,57 @@ onMounted(() => {
 }
 .field-tip-icon:hover {
   color: var(--el-color-primary);
+}
+
+.theme-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.theme-card {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: var(--el-fill-color-blank);
+  border: 1px solid var(--el-border-color);
+  border-radius: 8px;
+}
+
+.theme-card--active {
+  border-color: var(--el-color-primary);
+  box-shadow: 0 0 0 1px var(--el-color-primary) inset;
+}
+
+.theme-swatch {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.theme-meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.theme-name {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--el-text-color-primary);
+}
+
+.theme-hint {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--el-text-color-secondary);
 }
 </style>
 

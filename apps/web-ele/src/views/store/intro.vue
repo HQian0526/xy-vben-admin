@@ -10,6 +10,8 @@ import { getStoreListApi, updateStoreIntroApi } from '#/api';
 import { $t } from '#/locales';
 import { currentMerchantStoreId, resolveFileUrl, toRelativeFilePath } from '#/utils';
 
+import StoreLocationPicker from './StoreLocationPicker.vue';
+
 const PHONE_REG = /^[0-9+\-]{5,20}$/;
 
 const userStore = useUserStore();
@@ -29,6 +31,9 @@ const form = reactive({
   storeId: '',
   storeName: '',
   avatar: '',
+  address: '',
+  longitude: null as number | null,
+  latitude: null as number | null,
   intro: '',
   contactPhone: '',
   activityNotice: '',
@@ -36,6 +41,7 @@ const form = reactive({
   showActivity: 1,
   showContact: 1,
   showOtherBusiness: 1,
+  showLocation: 1,
 });
 
 const uploadHeaders = computed(() => ({
@@ -55,10 +61,21 @@ function flagValue(value: any) {
   return Number(value) === 1 ? 1 : 0;
 }
 
+function toCoord(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 function resetForm() {
   form.id = '';
   form.storeName = '';
   form.avatar = '';
+  form.address = '';
+  form.longitude = null;
+  form.latitude = null;
   form.intro = '';
   form.contactPhone = '';
   form.activityNotice = '';
@@ -66,6 +83,7 @@ function resetForm() {
   form.showActivity = 1;
   form.showContact = 1;
   form.showOtherBusiness = 1;
+  form.showLocation = 1;
   avatarList.value = [];
   loaded.value = false;
 }
@@ -75,6 +93,9 @@ function applyStore(store: any) {
   form.storeId = store?.storeId != null ? String(store.storeId) : form.storeId;
   form.storeName = store?.storeName || '';
   form.avatar = toRelativeFilePath(store?.avatar || '');
+  form.address = store?.address || '';
+  form.longitude = toCoord(store?.longitude);
+  form.latitude = toCoord(store?.latitude);
   form.intro = store?.intro || '';
   form.contactPhone = store?.contactPhone || '';
   form.activityNotice = store?.activityNotice || '';
@@ -82,6 +103,7 @@ function applyStore(store: any) {
   form.showActivity = flagValue(store?.showActivity);
   form.showContact = flagValue(store?.showContact);
   form.showOtherBusiness = flagValue(store?.showOtherBusiness);
+  form.showLocation = flagValue(store?.showLocation);
   avatarList.value = form.avatar
     ? [
         {
@@ -158,6 +180,9 @@ const handleSave = async () => {
     const payload: Record<string, any> = {
       storeName,
       avatar: form.avatar || '',
+      address: String(form.address || '').trim(),
+      longitude: form.longitude,
+      latitude: form.latitude,
       intro: String(form.intro || '').trim(),
       contactPhone: phone,
       activityNotice: String(form.activityNotice || '').trim(),
@@ -165,6 +190,7 @@ const handleSave = async () => {
       showActivity: form.showActivity,
       showContact: form.showContact,
       showOtherBusiness: form.showOtherBusiness,
+      showLocation: form.showLocation,
     };
     if (isAdmin.value) {
       payload.storeId = form.storeId;
@@ -314,6 +340,14 @@ onMounted(async () => {
             />
           </el-form-item>
 
+          <el-form-item :label="$t('global.storeIntro.location')">
+            <StoreLocationPicker
+              v-model:address="form.address"
+              v-model:longitude="form.longitude"
+              v-model:latitude="form.latitude"
+            />
+          </el-form-item>
+
           <el-form-item :label="$t('global.storeIntro.intro')">
             <el-input
               v-model="form.intro"
@@ -378,6 +412,14 @@ onMounted(async () => {
                   :inactive-value="0"
                 />
               </div>
+              <div class="switch-item">
+                <span>{{ $t('global.storeIntro.showLocation') }}</span>
+                <el-switch
+                  v-model="form.showLocation"
+                  :active-value="1"
+                  :inactive-value="0"
+                />
+              </div>
             </div>
           </el-form-item>
 
@@ -424,7 +466,7 @@ onMounted(async () => {
 }
 
 .intro-form {
-  max-width: 720px;
+  max-width: 860px;
 }
 
 .mb16 {

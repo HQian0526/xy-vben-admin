@@ -23,6 +23,7 @@ yarn.lock
 package-lock.json
 .VSCodeCounter
 **/backend-mock/data
+**/apps/web-ele/docs
 
 # local env files
 .env.local
