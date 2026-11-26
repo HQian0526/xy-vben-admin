@@ -72,13 +72,66 @@ const uiForm = reactive({
 const THEME_OPTIONS = [
   { code: 'teal', name: '青柠', hint: '通用、茶饮、生鲜', color: '#00a896' },
   { code: 'orange', name: '暖橙', hint: '美业、烘焙、轻食', color: '#e67e22' },
+  { code: 'apricot', name: '暖橘', hint: '宠物、烘焙、轻食', color: '#e07a3d' },
   { code: 'red', name: '朱红', hint: '餐饮、零售', color: '#c94c4c' },
   { code: 'blue', name: '晴空', hint: '社区、预约、服务', color: '#2f7dd1' },
   { code: 'coffee', name: '岩茶', hint: '咖啡、中式、轻奢', color: '#7a5c4a' },
 ];
+const CUSTOM_THEME_FALLBACK = '#00a896';
+
+function parseHexColor(raw: string) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (/^#?[0-9a-f]{3}$/.test(value)) {
+    const hex = value.replace('#', '');
+    return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`;
+  }
+  if (/^#?[0-9a-f]{6}$/.test(value)) {
+    return `#${value.replace('#', '')}`;
+  }
+  if (/^#?[0-9a-f]{8}$/.test(value)) {
+    return `#${value.replace('#', '').slice(0, 6)}`;
+  }
+  return '';
+}
 
 function normalizeThemeCode(code: string) {
-  return THEME_OPTIONS.some((item) => item.code === code) ? code : 'teal';
+  const key = String(code || '').trim().toLowerCase();
+  if (THEME_OPTIONS.some((item) => item.code === key)) {
+    return key;
+  }
+  return parseHexColor(key) || 'teal';
+}
+
+function isCustomThemeCode(code: string) {
+  return Boolean(parseHexColor(code));
+}
+
+const customHexDraft = ref(CUSTOM_THEME_FALLBACK);
+const themeIsCustom = computed(() => isCustomThemeCode(uiForm.themeCode));
+const customSwatch = computed(
+  () => parseHexColor(uiForm.themeCode) || parseHexColor(customHexDraft.value) || CUSTOM_THEME_FALLBACK,
+);
+
+function selectPresetTheme(code: string) {
+  uiForm.themeCode = code;
+}
+
+function selectCustomTheme() {
+  const hex =
+    parseHexColor(uiForm.themeCode) ||
+    parseHexColor(customHexDraft.value) ||
+    CUSTOM_THEME_FALLBACK;
+  customHexDraft.value = hex;
+  uiForm.themeCode = hex;
+}
+
+function applyCustomHex(value: string) {
+  const hex = parseHexColor(value);
+  if (!hex) {
+    return;
+  }
+  customHexDraft.value = hex;
+  uiForm.themeCode = hex;
 }
 
 function mallUiPreset() {
@@ -301,6 +354,9 @@ function fillUiForm(detail: any) {
   uiForm.homeTabText = String(detail.homeTabText || preset.homeTabText).trim() || preset.homeTabText;
   uiForm.listBtnText = String(detail.listBtnText || preset.listBtnText).trim() || preset.listBtnText;
   uiForm.themeCode = normalizeThemeCode(String(detail.themeCode || 'teal'));
+  if (isCustomThemeCode(uiForm.themeCode)) {
+    customHexDraft.value = uiForm.themeCode;
+  }
 }
 
 /**
@@ -437,6 +493,14 @@ const confirmUiDialog = async () => {
       $t('global.pleaseEnter') + $t('global.wxConfig.listBtnText'),
     );
     return;
+  }
+  if (themeIsCustom.value) {
+    const hex = parseHexColor(customHexDraft.value);
+    if (!hex) {
+      ElMessage.error($t('global.wxConfig.invalidThemeColor'));
+      return;
+    }
+    uiForm.themeCode = hex;
   }
   uiSaving.value = true;
   try {
@@ -681,21 +745,48 @@ onMounted(() => {
         </el-form-item>
         <el-form-item :label="$t('global.wxConfig.themeCode')">
           <div class="field-with-tip field-with-tip--top">
-            <div class="theme-grid">
-              <button
-                v-for="item in THEME_OPTIONS"
-                :key="item.code"
-                type="button"
-                class="theme-card"
-                :class="{ 'theme-card--active': uiForm.themeCode === item.code }"
-                @click="uiForm.themeCode = item.code"
-              >
-                <span class="theme-swatch" :style="{ background: item.color }"></span>
-                <span class="theme-meta">
-                  <span class="theme-name">{{ item.name }}</span>
-                  <span class="theme-hint">{{ item.hint }}</span>
-                </span>
-              </button>
+            <div class="theme-picker">
+              <div class="theme-grid">
+                <button
+                  v-for="item in THEME_OPTIONS"
+                  :key="item.code"
+                  type="button"
+                  class="theme-card"
+                  :class="{ 'theme-card--active': uiForm.themeCode === item.code }"
+                  @click="selectPresetTheme(item.code)"
+                >
+                  <span class="theme-swatch" :style="{ background: item.color }"></span>
+                  <span class="theme-meta">
+                    <span class="theme-name">{{ item.name }}</span>
+                    <span class="theme-hint">{{ item.hint }}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="theme-card"
+                  :class="{ 'theme-card--active': themeIsCustom }"
+                  @click="selectCustomTheme"
+                >
+                  <span class="theme-swatch" :style="{ background: customSwatch }"></span>
+                  <span class="theme-meta">
+                    <span class="theme-name">{{ $t('global.wxConfig.customTheme') }}</span>
+                    <span class="theme-hint">{{ $t('global.wxConfig.customThemeHint') }}</span>
+                  </span>
+                </button>
+              </div>
+              <div v-if="themeIsCustom" class="theme-custom">
+                <el-color-picker
+                  :model-value="customSwatch"
+                  color-format="hex"
+                  @update:model-value="applyCustomHex"
+                />
+                <el-input
+                  v-model="customHexDraft"
+                  maxlength="7"
+                  placeholder="#00A896"
+                  @change="applyCustomHex"
+                />
+              </div>
             </div>
             <el-tooltip :content="$t('global.wxConfig.helpThemeCode')" placement="top" popper-class="wx-config-ui-help">
               <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
@@ -869,9 +960,15 @@ onMounted(() => {
   color: var(--el-color-primary);
 }
 
+.theme-picker {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .theme-grid {
   display: grid;
-  flex: 1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
@@ -918,6 +1015,19 @@ onMounted(() => {
   font-size: 12px;
   line-height: 1.3;
   color: var(--el-text-color-secondary);
+}
+
+.theme-custom {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.theme-custom .el-input {
+  max-width: 160px;
 }
 </style>
 

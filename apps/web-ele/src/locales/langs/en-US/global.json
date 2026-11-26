@@ -684,7 +684,10 @@
     "helpEnableRecharge": "Requires payment enabled. When off, all top-up entries are hidden in the mini program (home notice, top-up button, VIP badge, staff privileges, member verification), and merchants cannot top up or verify for customers.",
     "confirmDisableRecharge": "After disabling top-up, all existing member balances of this store become unusable (no top-up, no verification deduction, and all top-up entries are hidden in the mini program). Balances are not cleared and will work again once re-enabled. Disable anyway?",
     "themeCode": "Theme",
-    "helpThemeCode": "Brand color only. Takes effect after customers reopen or switch to this store."
+    "helpThemeCode": "Brand color only, including nav bar, tab bar and buttons. Takes effect after customers reopen or switch to this store.",
+    "customTheme": "Custom",
+    "customThemeHint": "Pick or type #RRGGBB",
+    "invalidThemeColor": "Enter a valid color, e.g. #00a896"
   },
   "printer": {
     "storeName": "Store",

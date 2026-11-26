@@ -47,6 +47,8 @@ const tableConfig = reactive({
     {
       prop: 'catagoryName',
       label: $t('global.product.catagoryName'),
+      type: 'input',
+      minWidth: '180px',
     },
     {
       prop: 'orderNum',
@@ -190,6 +192,13 @@ const handleClick = (row: any, label: string) => {
     }
     // 保存：直接调用编辑接口
     case $t('global.btn.save'): {
+      if (!String(row.catagoryName || '').trim()) {
+        ElMessage.warning(
+          `${$t('global.pleaseEnter')}${$t('global.product.catagoryName')}`,
+        );
+        break;
+      }
+      row.catagoryName = String(row.catagoryName).trim();
       handleSave(row);
       break;
     }

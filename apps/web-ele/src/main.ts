@@ -1,4 +1,4 @@
-import { initPreferences } from '@vben/preferences';
+import { initPreferences, updatePreferences } from '@vben/preferences';
 import { unmountGlobalLoading } from '@vben/utils';
 
 import { overridesPreferences } from './preferences';
@@ -18,6 +18,10 @@ async function initApplication() {
   await initPreferences({
     namespace,
     overrides: overridesPreferences,
+  });
+  // 本地偏好缓存会盖住 .env 里的标题，启动时写回当前产品名
+  updatePreferences({
+    app: { name: import.meta.env.VITE_APP_TITLE },
   });
 
   // 启动应用并挂载

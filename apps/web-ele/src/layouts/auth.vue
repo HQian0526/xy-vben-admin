@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import { AuthPageLayout } from '@vben/layouts';
 import { preferences } from '@vben/preferences';
 
-import logoUrl from '#/assets/logo.png';
+import logoUrl from '#/assets/logo-new.png';
 import { $t } from '#/locales';
 
 const appName = computed(() => preferences.app.name);

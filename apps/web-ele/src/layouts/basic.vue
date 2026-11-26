@@ -14,7 +14,7 @@ import {
 import { preferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
 
-import logoUrl from '#/assets/logo.png';
+import logoUrl from '#/assets/logo-new.png';
 import ChangePasswordDialog from '#/layouts/change-password-dialog.vue';
 import OrderAlertToggle from '#/layouts/order-alert-toggle.vue';
 import StoreSwitcher from '#/layouts/store-switcher.vue';
