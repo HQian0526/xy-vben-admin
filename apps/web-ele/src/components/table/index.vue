@@ -13,7 +13,9 @@ import {
   ElTag,
 } from 'element-plus';
 
-import { resolveFileUrl } from '#/utils';
+import { formatDateTime, looksLikeDateTime, resolveFileUrl } from '#/utils';
+
+import CellClamp from './CellClamp.vue';
 
 const props = defineProps({
   tableConfig: {
@@ -60,14 +62,85 @@ const paginationTotal = computed(() => {
   return Number.isFinite(n) ? n : 0;
 });
 
-// 拼接图片完整地址（相对路径拼全局文件前缀）
+const splitImagePaths = (url?: null | string) =>
+  String(url || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+// 拼接图片完整地址（相对路径拼全局文件前缀）。多图时列表展示第一张。
 const getImageUrl = (url: string) => {
-  return resolveFileUrl(url);
+  return resolveFileUrl(splitImagePaths(url)[0] || '');
+};
+
+const getImagePreviewList = (url: string) =>
+  splitImagePaths(url).map((item) => resolveFileUrl(item));
+
+const isTimeProp = (prop?: string) => {
+  const name = String(prop || '');
+  return name === 'time' || /(?:Time|Date)$/.test(name);
+};
+
+const formatCellText = (item: Record<string, any>, row: Record<string, any>) => {
+  const raw = item.filter
+    ? item.filter(row?.[item.prop], row)
+    : row?.[item.prop];
+  if (raw == null || raw === '') {
+    return raw;
+  }
+  const text = String(raw);
+  if (text === '--') {
+    return text;
+  }
+  if (isTimeProp(item.prop) || looksLikeDateTime(text) || text.includes('T')) {
+    const withTime = text.length > 10;
+    return formatDateTime(text, withTime) || text;
+  }
+  return raw;
 };
 
 // 点击操作按钮
 const handleClick = (row: any, label: string) => {
   emit('handleClick', row, label);
+};
+
+const OPERATION_GAP = 6;
+
+const isOperationVisible = (op: Record<string, any>, row?: Record<string, any>) => {
+  if (typeof op?.isShow === 'function') {
+    try {
+      return Boolean(op.isShow(row || {}));
+    } catch {
+      return true;
+    }
+  }
+  if (op?.show === false) {
+    return false;
+  }
+  return true;
+};
+
+const buttonsWidth = (operations: Array<Record<string, any>>) => {
+  const width = operations.reduce((sum: number, op: Record<string, any>) => {
+    const label = String(op?.label || '');
+    return sum + Math.max(label.length, 2) * 14 + 32;
+  }, 0);
+  const gaps = Math.max(operations.length - 1, 0) * OPERATION_GAP;
+  return Math.max(width + gaps + 28, 88);
+};
+
+const operationColumnWidth = (item: Record<string, any>) => {
+  const operations = Array.isArray(item.operations) ? item.operations : [];
+  const rows = Array.isArray(props.list) ? props.list : [];
+  if (rows.length === 0) {
+    return `${buttonsWidth(operations.filter((op) => isOperationVisible(op)))}px`;
+  }
+  let maxWidth = 88;
+  rows.forEach((row: Record<string, any>) => {
+    const visible = operations.filter((op) => isOperationVisible(op, row));
+    maxWidth = Math.max(maxWidth, buttonsWidth(visible));
+  });
+  return `${maxWidth}px`;
 };
 
 // 页码改变
@@ -84,7 +157,10 @@ const handleSizeChange = (pageSize: number) => {
 </script>
 
 <template>
-  <div class="table-container" :class="{ 'is-fill': props.pagination !== false }">
+  <div
+    class="table-container"
+    :class="{ 'is-fill': props.pagination !== false, 'is-tree': props.isTree }"
+  >
     <div class="table-body">
       <ElTable
         :data="props.list"
@@ -119,11 +195,7 @@ const handleSizeChange = (pageSize: number) => {
               "
               size="small"
             >
-              {{
-                item.filter
-                  ? item.filter(scope.row[item.prop], scope.row)
-                  : scope.row[item.prop]
-              }}
+              {{ formatCellText(item, scope.row) }}
             </ElTag>
           </template>
         </ElTableColumn>
@@ -134,13 +206,10 @@ const handleSizeChange = (pageSize: number) => {
           :label="item.label"
           :width="item.width ? item.width : 'auto'"
           :min-width="item.minWidth"
-          :show-overflow-tooltip="!!item.showOverflowTooltip"
           :sortable="item.sortable ? item.sortable : false"
         >
           <template #default="scope">
-            <div style="display: flex; align-items: center">
-              {{ item.filter(scope.row[item.prop]) }}
-            </div>
+            <CellClamp :text="formatCellText(item, scope.row)" />
           </template>
         </ElTableColumn>
         <!-- 表格内input框编辑列 -->
@@ -211,7 +280,7 @@ const handleSizeChange = (pageSize: number) => {
               <ElImage
                 v-if="scope.row[item.prop]"
                 :src="getImageUrl(scope.row[item.prop])"
-                :preview-src-list="[getImageUrl(scope.row[item.prop])]"
+                :preview-src-list="getImagePreviewList(scope.row[item.prop])"
                 fit="cover"
                 style="width: 50px; height: 50px"
               />
@@ -221,10 +290,10 @@ const handleSizeChange = (pageSize: number) => {
         <!-- 操作列 -->
         <ElTableColumn
           v-else-if="item.prop === 'operation'"
-          :fixed="item.fixed ? item.fixed : false"
+          fixed="right"
           :label="item.label"
-          :width="item.width ? item.width : 'auto'"
-          :min-width="item.minWidth"
+          :width="operationColumnWidth(item)"
+          :min-width="operationColumnWidth(item)"
           :sortable="item.sortable ? item.sortable : false"
         >
           <template #default="scope">
@@ -251,9 +320,12 @@ const handleSizeChange = (pageSize: number) => {
           :label="item.label"
           :width="item.width ? item.width : 'auto'"
           :min-width="item.minWidth"
-          :show-overflow-tooltip="!!item.showOverflowTooltip"
           :sortable="item.sortable ? item.sortable : false"
-        />
+        >
+          <template #default="scope">
+            <CellClamp :text="formatCellText(item, scope.row)" />
+          </template>
+        </ElTableColumn>
       </template>
       </ElTable>
     </div>
@@ -308,13 +380,35 @@ const handleSizeChange = (pageSize: number) => {
 .table-ops {
   display: inline-flex;
   flex-wrap: nowrap;
+  gap: 6px;
   align-items: center;
   white-space: nowrap;
+}
+
+.table-ops :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .table-img-cell {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.table-container.is-tree :deep(.el-table .cell) {
+  display: flex;
+  align-items: center;
+}
+
+.table-container.is-tree :deep(.el-table__indent),
+.table-container.is-tree :deep(.el-table__placeholder),
+.table-container.is-tree :deep(.el-table__expand-icon) {
+  flex-shrink: 0;
+}
+
+.table-container.is-tree :deep(.cell-clamp) {
+  flex: 1;
+  width: auto;
+  min-width: 0;
 }
 </style>

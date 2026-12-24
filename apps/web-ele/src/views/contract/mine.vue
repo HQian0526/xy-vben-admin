@@ -1,22 +1,17 @@
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 
 import { ElMessage } from 'element-plus';
-import { useUserStore } from '@vben/stores';
 
-import { getContractListApi, getStoreListApi } from '#/api';
+import { getContractListApi } from '#/api';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 import ContractPrintHost from './ContractPrintHost.vue';
 import { useContractPrint } from './useContractPrint';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
 
 const isLoading = ref(false);
 const total = ref(0);
@@ -25,7 +20,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 const list = reactive<any[]>([]);
 const { printVisible, printLoading, printData, openPrint, doPrint } = useContractPrint();
 
@@ -160,11 +154,15 @@ const handleSizeChange = (pageSize: number) => {
 };
 
 const getList = async () => {
-  const obj = {
+  const obj: Record<string, any> = {
     ...searchParams.value,
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.storeId = storeId;
+  }
   try {
     isLoading.value = true;
     const res = await getContractListApi(obj);
@@ -182,33 +180,8 @@ const getList = async () => {
   }
 };
 
-const getStoreList = async () => {
-  const res = await getStoreListApi({ pageSize: 9999, pageNum: 1 });
-  if (res.code === 200) {
-    storeDict.splice(
-      0,
-      storeDict.length,
-      ...(res.data.list || []).map((item: any) => ({
-        label: item.storeName,
-        value: String(item.storeId),
-        keepValue: true,
-      })),
-    );
-  }
-};
-
 onMounted(async () => {
-  if (isAdmin.value) {
-    formConfig.list.push({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.contract.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.contract.storeName')}`,
-      options: storeDict,
-    });
-    await getStoreList();
-  }
+  await ensurePcStoreId();
   getList();
 });
 </script>

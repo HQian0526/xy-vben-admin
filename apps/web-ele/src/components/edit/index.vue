@@ -1,8 +1,9 @@
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, defineEmits, defineProps, nextTick, reactive, ref, watch } from 'vue';
+import { computed, defineEmits, defineProps, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Plus, Close, Check } from '@element-plus/icons-vue';
 import {
+  ElAutocomplete,
   ElButton,
   ElCol,
   ElDatePicker,
@@ -57,6 +58,10 @@ const props = defineProps({
   confirmText: {
     type: String,
     default: $t('global.btn.confirm'),
+  },
+  width: {
+    type: String,
+    default: '720px',
   },
 });
 
@@ -155,7 +160,98 @@ const initData = () => {
   Object.keys(formData).forEach((key) => delete formData[key]);
   Object.assign(formData, newFormData);
   console.log('formData', formData);
+  bindImageSort();
 };
+
+const imageDrag = {
+  field: '',
+  from: -1,
+};
+
+function uploadSortClass(item: any) {
+  return item?.sortable || Number(item?.limit) > 1 ? `upload-sort upload-sort-${item.name}` : '';
+}
+
+function sortFieldFromEvent(event: Event) {
+  const root = (event.target as HTMLElement | null)?.closest('.upload-sort');
+  const matched = [...(root?.classList || [])].find((name) => name.startsWith('upload-sort-'));
+  return matched ? matched.slice('upload-sort-'.length) : '';
+}
+
+function sortItemIndex(event: Event) {
+  const item = (event.target as HTMLElement | null)?.closest('.el-upload-list__item');
+  const list = item?.parentElement;
+  if (!item || !list) return -1;
+  return [...list.querySelectorAll('.el-upload-list__item')].indexOf(item);
+}
+
+function onSortDragStart(event: DragEvent) {
+  const field = sortFieldFromEvent(event);
+  const from = sortItemIndex(event);
+  if (!field || from < 0) return;
+  imageDrag.field = field;
+  imageDrag.from = from;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(from));
+  }
+}
+
+function onSortDragOver(event: DragEvent) {
+  if (!imageDrag.field) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+}
+
+function onSortDrop(event: DragEvent) {
+  event.preventDefault();
+  const field = sortFieldFromEvent(event) || imageDrag.field;
+  const to = sortItemIndex(event);
+  const from = imageDrag.from;
+  const list = formData[field];
+  imageDrag.field = '';
+  imageDrag.from = -1;
+  if (!field || !Array.isArray(list) || from < 0 || to < 0 || from === to) return;
+  const next = list.slice();
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  formData[field] = next;
+  bindImageSort();
+}
+
+function onSortDragEnd() {
+  imageDrag.field = '';
+  imageDrag.from = -1;
+}
+
+function bindImageSort() {
+  nextTick(() => {
+    document.querySelectorAll('.upload-sort .el-upload-list').forEach((list) => {
+      const el = list as HTMLElement;
+      if (el.dataset.sortBound !== '1') {
+        el.dataset.sortBound = '1';
+        el.addEventListener('dragstart', onSortDragStart);
+        el.addEventListener('dragover', onSortDragOver);
+        el.addEventListener('drop', onSortDrop);
+        el.addEventListener('dragend', onSortDragEnd);
+      }
+    });
+    document.querySelectorAll('.upload-sort .el-upload-list__item').forEach((node) => {
+      node.setAttribute('draggable', 'true');
+      node.querySelectorAll('img').forEach((img) => img.setAttribute('draggable', 'false'));
+    });
+  });
+}
+
+onBeforeUnmount(() => {
+  document.querySelectorAll('.upload-sort .el-upload-list').forEach((list) => {
+    const el = list as HTMLElement;
+    el.removeEventListener('dragstart', onSortDragStart);
+    el.removeEventListener('dragover', onSortDragOver);
+    el.removeEventListener('drop', onSortDrop);
+    el.removeEventListener('dragend', onSortDragEnd);
+  });
+});
 
 // 清除form缓存
 const clearFormData = async () => {
@@ -197,6 +293,7 @@ const initFormData = () => {
 // 删除图片
 const handleRemoveImg: UploadProps['onRemove'] = (uploadFile, uploadFiles) => {
   console.log(uploadFile, uploadFiles);
+  bindImageSort();
 };
 
 // 删除文件
@@ -296,6 +393,7 @@ const handleSuccessImg = (response: any, file: any, item: any) => {
     file.url = resolveFileUrl(path);
   }
   console.log('yyyy', formData);
+  bindImageSort();
 };
 
 // 文件上传成功处理
@@ -433,7 +531,7 @@ watch(
 </script>
 
 <template>
-  <ElDialog v-model="props.visible" :title="props.title" top="5%" width="70%" :append-to-body="true"
+  <ElDialog v-model="props.visible" :title="props.title" top="5%" :width="props.width" :append-to-body="true"
     :close-on-click-modal="false" @close="closeDialog">
     <ElForm ref="formRef" :model="formData" :label-width="labelWidth ? labelWidth : '80px'" :rules="props.formRules">
       <ElRow :gutter="20">
@@ -441,6 +539,33 @@ watch(
           <!-- 每行显示两个表单项 -->
           <ElCol v-if="item.name" :span="item.span ? item.span : 12">
             <ElFormItem :label="item.label" :prop="item.name">
+              <!--输入联想-->
+              <ElAutocomplete
+                v-if="item.type === 'autocomplete'"
+                v-model="formData[item.name]"
+                :fetch-suggestions="item.fetchSuggestions"
+                :trigger-on-focus="true"
+                :teleported="true"
+                :placeholder="item.placeholder ? item.placeholder : `${$t('global.pleaseEnter')}${item.label}`"
+                style="width: 100%"
+                @select="(option) => item.onSelect && item.onSelect(option, formData)"
+                @input="() => item.onInput && item.onInput(formData[item.name], formData)"
+                @blur="() => item.onBlur && item.onBlur(formData)"
+                @change="() => item.onBlur && item.onBlur(formData)"
+              >
+                <template #default="{ item: suggestion }">
+                  <span>{{
+                    item.formatSuggestion
+                      ? item.formatSuggestion(suggestion)
+                      : suggestion.value
+                  }}</span>
+                </template>
+                <template v-if="item.append" #append>
+                  <div @click.stop="item.append.filter ? item.append.filter() : null">
+                    {{ item.append.label }}
+                  </div>
+                </template>
+              </ElAutocomplete>
               <!--输入框-->
               <ElInput v-if="item.type === 'input'" :readonly="item.readonly ? item.readonly : false"
                 :placeholder="item.placeholder ? item.placeholder : `${$t('global.pleaseEnter')}${item.label}`"
@@ -466,7 +591,9 @@ watch(
               <!--下拉框-->
               <ElSelect v-if="item.type === 'select'" v-model="formData[item.name]"
                 :readonly="item.readonly ? item.readonly : false"
-                :placeholder="`${$t('global.pleaseSelect')}${item.label}`" style="width: 100%">
+                :filterable="item.filterable ? item.filterable : false"
+                :clearable="item.clearable ? item.clearable : false"
+                :placeholder="item.placeholder ? item.placeholder : `${$t('global.pleaseSelect')}${item.label}`" style="width: 100%">
                 <ElOption v-for="(itemSelect, indexSelect) in item.options" :label="itemSelect.label"
                   :value="itemSelect.keepValue ? itemSelect.value : Number(itemSelect.value)" :key="indexSelect" />
               </ElSelect>
@@ -496,8 +623,10 @@ watch(
               </ElInput>
               <!-- 图片上传 -->
               <template v-if="item.type === 'uploadImg'">
-                <el-upload v-model:file-list="formData[item.name]" :class="formData[item.name]?.length === item.limit ? 'hide' : ''
-                  " :action="uploadAction" :headers="uploadHeaders" list-type="picture-card"
+                <el-upload v-model:file-list="formData[item.name]" :class="[
+                    formData[item.name]?.length === item.limit ? 'hide' : '',
+                    uploadSortClass(item),
+                  ]" :action="uploadAction" :headers="uploadHeaders" list-type="picture-card"
                   :limit="item.limit || 5" :on-preview="handlePictureCardPreview" :on-remove="handleRemoveImg"
                   :on-exceed="handleExceed" :before-upload="beforeUploadImg" @success="
                     (response, file) => handleSuccessImg(response, file, item)
@@ -506,6 +635,7 @@ watch(
                     <Plus />
                   </el-icon>
                 </el-upload>
+                <div v-if="item.tip" class="el-upload__tip">{{ item.tip }}</div>
 
                 <ElDialog v-model="dialogVisible">
                   <img w-full :src="dialogImageUrl" alt="Preview Image" />
@@ -537,19 +667,20 @@ watch(
       </ElRow>
     </ElForm>
     <slot name="slot"></slot>
-    <!-- 底部按钮 -->
-    <div class="bottom-item">
-      <div class="button">
-        <div class="cancel">
-          <ElButton :icon="Close" @click="closeDialog">取消</ElButton>
-        </div>
-        <div v-if="props.confirmText" class="confirm">
-          <ElButton type="primary" :icon="Check" plain @click="confirm">
-            {{ props.confirmText }}
-          </ElButton>
+    <template #footer>
+      <div class="bottom-item">
+        <div class="button">
+          <div class="cancel">
+            <ElButton :icon="Close" @click="closeDialog">取消</ElButton>
+          </div>
+          <div v-if="props.confirmText" class="confirm">
+            <ElButton type="primary" :icon="Check" plain @click="confirm">
+              {{ props.confirmText }}
+            </ElButton>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </ElDialog>
 
   <!-- 选择用户弹窗 -->
@@ -560,7 +691,7 @@ watch(
 <style lang="scss" scoped>
 .bottom-item {
   width: 100%;
-  margin-top: 20px;
+  margin-top: 0;
 
   .button {
     display: flex;
@@ -600,6 +731,12 @@ watch(
 .hide {
   :deep(.el-upload--picture-card) {
     display: none;
+  }
+}
+
+.upload-sort {
+  :deep(.el-upload-list__item) {
+    cursor: grab;
   }
 }
 </style>

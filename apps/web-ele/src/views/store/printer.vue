@@ -14,9 +14,9 @@ import {
   saveStorePrinterApi,
   testStorePrinterApi,
 } from '#/api';
-import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const userStore = useUserStore();
 const isAdmin = computed(() => Number(userStore.userInfo?.identityType) === 3);
@@ -27,8 +27,6 @@ const statusLoading = ref(false);
 const testLoading = ref(false);
 const allRows = ref<any[]>([]);
 const list = reactive<any[]>([]);
-const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 const dialogVisible = ref(false);
 const form = reactive({
   storeId: '',
@@ -49,19 +47,6 @@ const form = reactive({
 const platformReady = computed(() =>
   allRows.value.some((item) => item.platformReady),
 );
-
-const formConfig = reactive({
-  list: [
-    {
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.printer.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.printer.storeName')}`,
-      options: storeDict,
-    },
-  ] as Array<Record<string, any>>,
-});
 
 const tableConfig = reactive({
   list: [
@@ -136,11 +121,7 @@ function mapRow(item: any) {
 }
 
 function applyFilter() {
-  const storeId = searchParams.value.storeId;
-  const id =
-    storeId === undefined || storeId === null || storeId === ''
-      ? ''
-      : String(storeId);
+  const id = pcStoreId();
   const rows = allRows.value.filter((item) => {
     if (!id) {
       return true;
@@ -153,7 +134,6 @@ function applyFilter() {
 const getList = async () => {
   if (!isAdmin.value) {
     allRows.value = [];
-    storeDict.splice(0, storeDict.length);
     list.splice(0, list.length);
     return;
   }
@@ -162,15 +142,6 @@ const getList = async () => {
     const res = await getStorePrinterListApi();
     if (res.code === 200) {
       allRows.value = (res.data || []).map((item: any) => mapRow(item));
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...allRows.value.map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-          keepValue: true,
-        })),
-      );
       applyFilter();
     } else {
       ElMessage.error(res.msg || $t('global.message.searchError'));
@@ -180,16 +151,6 @@ const getList = async () => {
   } finally {
     isLoading.value = false;
   }
-};
-
-const search = (params: Record<string, any>) => {
-  searchParams.value = params || {};
-  applyFilter();
-};
-
-const reset = () => {
-  searchParams.value = {};
-  applyFilter();
 };
 
 function fillForm(detail: any) {
@@ -300,7 +261,8 @@ const handleTestPrint = async () => {
   }
 };
 
-onMounted(() => {
+onMounted(async () => {
+  await ensurePcStoreId();
   getList();
 });
 </script>
@@ -330,9 +292,6 @@ onMounted(() => {
       class="mb-3"
       :title="$t('global.printer.ukeyMissing')"
     />
-    <el-card class="filter-card">
-      <Filter :form-config="formConfig" @search="search" @reset="reset" />
-    </el-card>
     <el-card class="table-box mgt5">
       <Table
         :table-config="tableConfig"

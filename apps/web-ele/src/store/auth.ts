@@ -12,6 +12,7 @@ import { defineStore } from 'pinia';
 
 import { getAccessCodesApi, getUserInfoApi, loginApi, logoutApi } from '#/api';
 import { $t } from '#/locales';
+import { useCurrentStore } from '#/store/current-store';
 
 export const useAuthStore = defineStore('auth', () => {
   const accessStore = useAccessStore();
@@ -35,6 +36,7 @@ export const useAuthStore = defineStore('auth', () => {
       loginLoading.value = true;
       const res = await loginApi(params);
       if (res.code === 200 && res.data && res.data.accessToken) {
+        useCurrentStore().reset();
         // 将 accessToken 存储到 accessStore 中
         accessStore.setAccessToken(res.data.accessToken);
 
@@ -81,6 +83,7 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       // 不做任何处理
     }
+    useCurrentStore().reset();
     resetAllStores();
     accessStore.setLoginExpired(false);
 

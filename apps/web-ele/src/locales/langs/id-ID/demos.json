@@ -1,0 +1,13 @@
+{
+  "title": "Demo",
+  "elementPlus": "Element Plus",
+  "form": "Demo formulir",
+  "vben": {
+    "title": "Proyek",
+    "about": "Tentang",
+    "document": "Dokumentasi",
+    "antdv": "Versi Ant Design Vue",
+    "naive-ui": "Versi Naive UI",
+    "element-plus": "Versi Element Plus"
+  }
+}

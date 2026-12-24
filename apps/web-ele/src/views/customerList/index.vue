@@ -18,6 +18,7 @@ import Edit from '#/components/edit/index.vue';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const userStore = useUserStore();
 const isAdmin = computed(
@@ -437,11 +438,15 @@ const handleBlacklist = (row: any) => {
 };
 
 const getCustomerList = async () => {
-  const obj = {
+  const obj: Record<string, any> = {
     ...searchParams.value,
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.bindStoreId = storeId;
+  }
   try {
     isLoading.value = true;
     const res = await getCustomerListApi(obj);
@@ -463,7 +468,8 @@ const getCustomerList = async () => {
   }
 };
 
-onMounted(() => {
+onMounted(async () => {
+  await ensurePcStoreId();
   getCustomerList();
 });
 </script>

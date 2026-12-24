@@ -2,25 +2,18 @@
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import {
   assistStoreMemberRechargeApi,
-  getStoreListApi,
   lookupStoreMemberApi,
   verifyStoreMemberDebitApi,
 } from '#/api';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const PHONE_REG = /^1[3-9]\d{9}$/;
 
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
-
-const storeDict = reactive<Array<{ label: string; value: string }>>([]);
 const querying = ref(false);
 const debiting = ref(false);
 const recharging = ref(false);
@@ -43,7 +36,7 @@ const rechargeForm = reactive({
 
 const phoneReady = computed(() => PHONE_REG.test(form.phone));
 const canLookup = computed(
-  () => phoneReady.value && (!isAdmin.value || !!form.storeId),
+  () => phoneReady.value && !!form.storeId,
 );
 const canDebit = computed(
   () =>
@@ -61,7 +54,7 @@ function formatMoney(value: any) {
 }
 
 function resolveStoreId() {
-  return isAdmin.value ? form.storeId : '';
+  return form.storeId || pcStoreId();
 }
 
 function resetActionForms() {
@@ -82,26 +75,9 @@ function applyCustomer(data: any, phone: string) {
   };
 }
 
-const loadStores = async () => {
-  if (!isAdmin.value) {
-    return;
-  }
-  const res = await getStoreListApi({ pageNum: 1, pageSize: 9999 });
-  if (res.code === 200) {
-    storeDict.splice(
-      0,
-      storeDict.length,
-      ...(res.data?.list || []).map((item: any) => ({
-        label: item.storeName,
-        value: String(item.storeId),
-      })),
-    );
-  }
-};
-
 const handleLookup = async () => {
   if (!canLookup.value || querying.value) {
-    if (isAdmin.value && !form.storeId) {
+    if (!form.storeId) {
       ElMessage.warning(
         $t('global.pleaseSelect') + $t('global.memberVerify.storeName'),
       );
@@ -292,8 +268,9 @@ const handleRecharge = async () => {
   }
 };
 
-onMounted(() => {
-  loadStores();
+onMounted(async () => {
+  await ensurePcStoreId();
+  form.storeId = pcStoreId();
 });
 </script>
 
@@ -301,28 +278,6 @@ onMounted(() => {
   <div class="pd5 member-page">
     <el-card>
       <el-form label-width="96px" class="lookup-form" @submit.prevent>
-        <el-form-item
-          v-if="isAdmin"
-          :label="$t('global.memberVerify.storeName')"
-          required
-        >
-          <el-select
-            v-model="form.storeId"
-            filterable
-            clearable
-            class="w-full"
-            :placeholder="
-              $t('global.pleaseSelect') + $t('global.memberVerify.storeName')
-            "
-          >
-            <el-option
-              v-for="item in storeDict"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
         <el-form-item :label="$t('global.memberVerify.phone')" required>
           <div class="phone-row">
             <el-input

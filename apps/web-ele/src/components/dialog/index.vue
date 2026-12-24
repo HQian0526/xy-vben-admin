@@ -55,26 +55,27 @@ watch(
     @close="closeDialog"
   >
     <slot></slot>
-    <!-- 底部按钮 -->
-    <div class="bottom-item">
-      <div class="button">
-        <div class="cancel">
-          <el-button @click="closeDialog">取消</el-button>
-        </div>
-        <div class="confirm">
-          <el-button type="primary" plain @click="confirmDialog">
-            确定
-          </el-button>
+    <template #footer>
+      <div class="bottom-item">
+        <div class="button">
+          <div class="cancel">
+            <el-button @click="closeDialog">取消</el-button>
+          </div>
+          <div class="confirm">
+            <el-button type="primary" plain @click="confirmDialog">
+              确定
+            </el-button>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </el-dialog>
 </template>
 
 <style lang="scss" scoped>
 .bottom-item {
   width: 100%;
-  margin-top: 20px;
+  margin-top: 0;
 
   .button {
     display: flex;

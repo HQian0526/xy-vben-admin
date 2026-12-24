@@ -2,20 +2,15 @@
 <!-- eslint-disable unicorn/prefer-spread -->
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { ElMessage } from 'element-plus';
 
-import { getMallFinanceLedgerApi, getStoreListApi } from '#/api';
+import { getMallFinanceLedgerApi } from '#/api';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const isLoading = ref(false);
 const total = ref(0);
@@ -24,8 +19,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
-
 const tableConfig = reactive({
   list: [
     {
@@ -105,11 +98,6 @@ const reset = () => {
   });
   searchParams.value = {};
   pageInfo.pageNum = 1;
-  if (isAdmin.value) {
-    list.length = 0;
-    total.value = 0;
-    return;
-  }
   getLedgerList();
 };
 
@@ -124,24 +112,6 @@ const handleSizeChange = (pageSize: number) => {
   getLedgerList();
 };
 
-const getStoreList = async () => {
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1, deleted: 0 });
-    if (res.code === 200) {
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...(res.data.list || []).map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-        })),
-      );
-    }
-  } catch (error) {
-    console.log(error);
-  }
-};
-
 const getLedgerList = async () => {
   const params: Record<string, any> = {
     pageNum: pageInfo.pageNum,
@@ -151,17 +121,13 @@ const getLedgerList = async () => {
   if (date) {
     params.date = date;
   }
-  if (isAdmin.value) {
-    if (!searchParams.value.storeId) {
-      ElMessage.warning($t('global.financeLedger.selectStore'));
-      list.length = 0;
-      total.value = 0;
-      return;
-    }
-    params.storeId = searchParams.value.storeId;
-  } else {
-    delete params.storeId;
+  const storeId = pcStoreId();
+  if (!storeId) {
+    list.length = 0;
+    total.value = 0;
+    return;
   }
+  params.storeId = storeId;
   try {
     isLoading.value = true;
     const res = await getMallFinanceLedgerApi(params);
@@ -183,18 +149,7 @@ const getLedgerList = async () => {
 };
 
 onMounted(async () => {
-  if (isAdmin.value) {
-    formConfig.list.unshift({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.financeLedger.storeName'),
-      value: '',
-      placeholder: $t('global.financeLedger.selectStore'),
-      options: storeDict,
-    });
-    await getStoreList();
-    return;
-  }
+  await ensurePcStoreId();
   getLedgerList();
 });
 </script>

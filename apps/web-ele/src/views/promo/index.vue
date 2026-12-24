@@ -2,9 +2,8 @@
 <!-- eslint-disable unicorn/prefer-spread -->
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
@@ -13,16 +12,11 @@ import {
   deleteMallPromoApi,
   editMallPromoApi,
   getMallPromoListApi,
-  getStoreListApi,
 } from '#/api';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const isLoading = ref(false);
 const total = ref(0);
@@ -31,7 +25,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 const list = reactive<any[]>([]);
 
 function statusLabel(row: any) {
@@ -203,7 +196,7 @@ const handleClick = (row: any, label: string) => {
 };
 
 function resetForm() {
-  form.storeId = '';
+  form.storeId = pcStoreId();
   form.name = '';
   form.forever = 1;
   form.endTime = '';
@@ -258,7 +251,7 @@ function buildPayload() {
       discountAmount: item.discountAmount,
     })),
   };
-  if (isAdmin.value) {
+  if (form.storeId) {
     payload.storeId = String(form.storeId);
   }
   if (editingId.value) {
@@ -272,7 +265,10 @@ const confirmDialog = async () => {
     showErrorMessage($t('global.pleaseEnter') + $t('global.promo.name'));
     return;
   }
-  if (isAdmin.value && !editingId.value && !form.storeId) {
+  if (!editingId.value && !form.storeId) {
+    form.storeId = pcStoreId();
+  }
+  if (!editingId.value && !form.storeId) {
     showErrorMessage($t('global.pleaseSelect') + $t('global.promo.storeName'));
     return;
   }
@@ -344,12 +340,15 @@ const handleDelete = (row: any) => {
 };
 
 const getList = async () => {
-  const obj = {
+  const obj: Record<string, any> = {
     ...searchParams.value,
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
-  if (!isAdmin.value) {
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.storeId = storeId;
+  } else {
     delete obj.storeId;
   }
   try {
@@ -374,33 +373,8 @@ const getList = async () => {
   }
 };
 
-const getStoreList = async () => {
-  const res = await getStoreListApi({ pageSize: 9999, pageNum: 1 });
-  if (res.code === 200) {
-    storeDict.splice(
-      0,
-      storeDict.length,
-      ...(res.data.list || []).map((item: any) => ({
-        label: item.storeName,
-        value: String(item.storeId),
-        keepValue: true,
-      })),
-    );
-  }
-};
-
 onMounted(async () => {
-  if (isAdmin.value) {
-    formConfig.list.push({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.promo.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.promo.storeName')}`,
-      options: storeDict,
-    });
-    await getStoreList();
-  }
+  await ensurePcStoreId();
   getList();
 });
 </script>
@@ -437,16 +411,6 @@ onMounted(async () => {
       :close-on-click-modal="false"
     >
       <el-form label-width="110px">
-        <el-form-item v-if="isAdmin && !editingId" :label="$t('global.promo.storeName')" required>
-          <el-select v-model="form.storeId" style="width: 100%">
-            <el-option
-              v-for="item in storeDict"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
         <el-form-item :label="$t('global.promo.name')" required>
           <el-input v-model="form.name" maxlength="64" />
         </el-form-item>

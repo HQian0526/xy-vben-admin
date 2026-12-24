@@ -8,27 +8,29 @@ import { QuestionFilled } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
 import {
+  activateStoreSqbApi,
   getStoreWxConfigApi,
   getStoreWxConfigListApi,
+  getStorePrinterApi,
   saveStoreMiniappUiApi,
   saveStoreWxConfigApi,
 } from '#/api';
-import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const userStore = useUserStore();
 const isAdmin = computed(() => Number(userStore.userInfo?.identityType) === 3);
 
 const isLoading = ref(false);
 const saving = ref(false);
+const activating = ref(false);
 const allRows = ref<any[]>([]);
 const list = reactive<any[]>([]);
-const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 const dialogVisible = ref(false);
 const uiDialogVisible = ref(false);
 const uiSaving = ref(false);
+const uiTab = ref('basic');
 const form = reactive({
   storeId: '',
   storeName: '',
@@ -43,6 +45,18 @@ const form = reactive({
   publicKeyId: '',
   notifyUrl: '',
   refundNotifyUrl: '',
+  payProvider: 'platform',
+  sqbVendorSn: '',
+  sqbVendorKey: '',
+  sqbAppId: '',
+  sqbActivateCode: '',
+  sqbDeviceId: '',
+  sqbTerminalSn: '',
+  sqbTerminalKey: '',
+  sqbNotifyPublicKey: '',
+  sqbPluginVersion: '',
+  sqbWxAppId: '',
+  sqbOperator: '',
   hasAppSecret: false,
   hasApiV3Key: false,
   hasPrivateKey: false,
@@ -51,6 +65,12 @@ const form = reactive({
   payReady: false,
   platformFallback: true,
 });
+const sqbActivated = computed(
+  () => !!form.sqbTerminalSn.trim() && !!form.sqbTerminalKey.trim(),
+);
+const isSqbProvider = computed(
+  () => form.payProvider === 'sqb' || form.payProvider === 'sqb_mini',
+);
 const uiForm = reactive({
   storeId: '',
   storeName: '',
@@ -67,6 +87,15 @@ const uiForm = reactive({
   showSaleNum: 1,
   showDeliveryFee: 1,
   themeCode: 'teal',
+  orderPrintType: 1,
+  autoPrintOrder: 0,
+  tabItems: [
+    { key: 'mall', text: '逛店', on: 1, required: true },
+    { key: 'intro', text: '本店介绍', on: 1, required: false },
+    { key: 'order', text: '订单', on: 1, required: false },
+    { key: 'mine', text: '我的', on: 1, required: true },
+    { key: 'cart', text: '购物车', on: 0, required: false },
+  ],
 });
 
 const THEME_OPTIONS = [
@@ -164,18 +193,76 @@ function bookingUiPreset() {
   };
 }
 
-const formConfig = reactive({
-  list: [
-    {
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.wxConfig.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.wxConfig.storeName')}`,
-      options: storeDict,
-    },
-  ] as Array<Record<string, any>>,
-});
+const TAB_CATALOG = [
+  { key: 'featured', text: '首页', on: 0, required: false },
+  { key: 'mall', text: '逛店', on: 1, required: true },
+  { key: 'intro', text: '本店介绍', on: 1, required: false },
+  { key: 'order', text: '订单', on: 1, required: false },
+  { key: 'mine', text: '我的', on: 1, required: true },
+  { key: 'cart', text: '购物车', on: 0, required: false },
+];
+const TAB_BAR_MAX = 5;
+
+function defaultTabItems(homeText: string) {
+  const home = String(homeText || '逛店').trim().slice(0, 4) || '逛店';
+  return TAB_CATALOG.map((item) => ({
+    ...item,
+    text: item.key === 'mall' ? home : item.text,
+  }));
+}
+
+function parseTabItems(raw: unknown, homeText: string) {
+  let parsed: any[] | null = null;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+  } else if (Array.isArray(raw)) {
+    parsed = raw;
+  }
+  if (!parsed?.length) {
+    return defaultTabItems(homeText);
+  }
+  const baseByKey = new Map(TAB_CATALOG.map((item) => [item.key, item]));
+  const used = new Set<string>();
+  const rows: Array<{ key: string; text: string; on: number; required: boolean }> = [];
+  parsed.forEach((item) => {
+    const key = String(item?.key || '');
+    const base = baseByKey.get(key);
+    if (!base || used.has(key)) return;
+    used.add(key);
+    const fallback = key === 'mall' ? homeText || base.text : base.text;
+    const text = String(item?.text || fallback).trim().slice(0, 4) || fallback;
+    rows.push({
+      key,
+      text,
+      on: base.required || Number(item?.on) === 1 ? 1 : 0,
+      required: base.required,
+    });
+  });
+  TAB_CATALOG.forEach((base) => {
+    if (used.has(base.key)) return;
+    const fallback = base.key === 'mall' ? String(homeText || base.text).trim().slice(0, 4) || base.text : base.text;
+    const row = {
+      key: base.key,
+      text: fallback,
+      on: base.required ? 1 : 0,
+      required: base.required,
+    };
+    if (base.key === 'featured') rows.unshift(row);
+    else rows.push(row);
+  });
+  let enabled = rows.filter((item) => item.on === 1).length;
+  for (let i = rows.length - 1; i >= 0 && enabled > TAB_BAR_MAX; i -= 1) {
+    const row = rows[i];
+    if (!row || row.required || row.on !== 1) continue;
+    row.on = 0;
+    enabled -= 1;
+  }
+  return rows;
+}
 
 const tableConfig = reactive({
   list: [
@@ -207,7 +294,7 @@ const tableConfig = reactive({
     {
       prop: 'payLabel',
       label: $t('global.wxConfig.pay'),
-      width: '110px',
+      width: '180px',
     },
     {
       prop: 'operation',
@@ -240,18 +327,25 @@ function mapRow(item: any) {
     miniappLabel: item.miniappReady
       ? $t('global.wxConfig.ready')
       : $t('global.wxConfig.notReady'),
-    payLabel: item.payReady
-      ? $t('global.wxConfig.ready')
-      : $t('global.wxConfig.notReady'),
+    payLabel:
+      item.payProvider === 'sqb' || item.payProvider === 'sqb_mini'
+        ? Number(item.enabled) === 1
+          ? item.payProvider === 'sqb_mini'
+            ? $t('global.wxConfig.payProviderSqbMini')
+            : $t('global.wxConfig.payProviderSqb')
+          : item.payProvider === 'sqb_mini'
+            ? $t('global.wxConfig.payProviderSqbMiniDisabled')
+            : $t('global.wxConfig.payProviderSqbDisabled')
+        : item.payProvider === 'wechat'
+          ? item.payReady
+            ? $t('global.wxConfig.ready')
+            : $t('global.wxConfig.notReady')
+          : $t('global.wxConfig.payProviderPlatform'),
   };
 }
 
 function applyFilter() {
-  const storeId = searchParams.value.storeId;
-  const id =
-    storeId === undefined || storeId === null || storeId === ''
-      ? ''
-      : String(storeId);
+  const id = pcStoreId();
   const rows = allRows.value.filter((item) => {
     if (!id) {
       return true;
@@ -264,7 +358,6 @@ function applyFilter() {
 const getList = async () => {
   if (!isAdmin.value) {
     allRows.value = [];
-    storeDict.splice(0, storeDict.length);
     list.splice(0, list.length);
     return;
   }
@@ -273,15 +366,6 @@ const getList = async () => {
     const res = await getStoreWxConfigListApi();
     if (res.code === 200) {
       allRows.value = (res.data || []).map((item: any) => mapRow(item));
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...allRows.value.map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-          keepValue: true,
-        })),
-      );
       applyFilter();
     } else {
       ElMessage.error(res.msg || $t('global.message.searchError'));
@@ -293,30 +377,41 @@ const getList = async () => {
   }
 };
 
-const search = (params: Record<string, any>) => {
-  searchParams.value = params || {};
-  applyFilter();
-};
-
-const reset = () => {
-  searchParams.value = {};
-  applyFilter();
-};
-
 function fillForm(detail: any) {
   form.storeId = detail.storeId == null ? '' : String(detail.storeId);
   form.storeName = detail.storeName || '';
-  form.enabled = Number(detail.enabled) === 0 ? 0 : 1;
+  const configured =
+    detail.payProvider === 'wechat' ||
+    detail.payProvider === 'sqb' ||
+    detail.payProvider === 'sqb_mini';
+  form.enabled = Number(detail.enabled) === 1 ? 1 : configured ? 0 : 1;
   form.appId = detail.appId || '';
-  form.appSecret = '';
+  form.appSecret = detail.appSecret || '';
   form.mchId = detail.mchId || '';
-  form.apiV3Key = '';
+  form.apiV3Key = detail.apiV3Key || '';
   form.merchantSerialNumber = detail.merchantSerialNumber || '';
-  form.privateKey = '';
-  form.publicKey = '';
+  form.privateKey = detail.privateKey || '';
+  form.publicKey = detail.publicKey || '';
   form.publicKeyId = detail.publicKeyId || '';
   form.notifyUrl = detail.notifyUrl || '';
   form.refundNotifyUrl = detail.refundNotifyUrl || '';
+  form.payProvider =
+    detail.payProvider === 'wechat' ||
+    detail.payProvider === 'sqb' ||
+    detail.payProvider === 'sqb_mini'
+      ? detail.payProvider
+      : 'platform';
+  form.sqbVendorSn = detail.sqbVendorSn || '';
+  form.sqbVendorKey = detail.sqbVendorKey || '';
+  form.sqbAppId = detail.sqbAppId || '';
+  form.sqbActivateCode = detail.sqbActivateCode || '';
+  form.sqbDeviceId = detail.sqbDeviceId || '';
+  form.sqbTerminalSn = detail.sqbTerminalSn || '';
+  form.sqbTerminalKey = detail.sqbTerminalKey || '';
+  form.sqbNotifyPublicKey = detail.sqbNotifyPublicKey || '';
+  form.sqbPluginVersion = detail.sqbPluginVersion || '';
+  form.sqbWxAppId = detail.sqbWxAppId || '';
+  form.sqbOperator = detail.sqbOperator || '';
   form.hasAppSecret = !!detail.hasAppSecret;
   form.hasApiV3Key = !!detail.hasApiV3Key;
   form.hasPrivateKey = !!detail.hasPrivateKey;
@@ -352,10 +447,35 @@ function fillUiForm(detail: any) {
   uiForm.enableRecharge = payOn ? rechargeSaved : 0;
   uiForm.orderBtnText = String(detail.orderBtnText || preset.orderBtnText).trim() || preset.orderBtnText;
   uiForm.homeTabText = String(detail.homeTabText || preset.homeTabText).trim() || preset.homeTabText;
+  uiForm.tabItems = parseTabItems(detail.tabBarConfig, uiForm.homeTabText);
+  const mallTab = uiForm.tabItems.find((item) => item.key === 'mall');
+  if (mallTab?.text) {
+    uiForm.homeTabText = mallTab.text;
+  }
   uiForm.listBtnText = String(detail.listBtnText || preset.listBtnText).trim() || preset.listBtnText;
   uiForm.themeCode = normalizeThemeCode(String(detail.themeCode || 'teal'));
   if (isCustomThemeCode(uiForm.themeCode)) {
     customHexDraft.value = uiForm.themeCode;
+  }
+  uiForm.orderPrintType = Number(detail.orderPrintType) === 2 ? 2 : 1;
+  uiForm.autoPrintOrder = Number(detail.autoPrintOrder) === 1 ? 1 : 0;
+}
+
+async function onAutoPrintChange(value: string | number | boolean) {
+  if (Number(value) !== 1) {
+    return;
+  }
+  try {
+    const res = await getStorePrinterApi(uiForm.storeId);
+    const printerSn = String(res?.data?.printerSn || '').trim();
+    if (res.code !== 200 || !printerSn) {
+      uiForm.autoPrintOrder = 0;
+      ElMessage.warning($t('global.wxConfig.printerMissing'));
+    }
+  } catch (error) {
+    console.log(error);
+    uiForm.autoPrintOrder = 0;
+    ElMessage.warning($t('global.wxConfig.printerMissing'));
   }
 }
 
@@ -421,7 +541,36 @@ const onMiniappTypeChange = (value: number) => {
     enablePay: uiForm.enablePay,
     listBtnText: uiForm.listBtnText || preset.listBtnText,
     themeCode: uiForm.themeCode,
+    tabItems: uiForm.tabItems,
   });
+  const mallTab = uiForm.tabItems.find((item) => item.key === 'mall');
+  if (mallTab) {
+    mallTab.text = preset.homeTabText;
+  }
+};
+
+const onTabCheck = (item: { key: string; on: number; required: boolean }, checked: boolean) => {
+  if (item.required) return;
+  if (checked) {
+    const enabled = uiForm.tabItems.filter((row) => row.on === 1).length;
+    if (enabled >= TAB_BAR_MAX) {
+      ElMessage.warning($t('global.wxConfig.tabBarLimit'));
+      return;
+    }
+    item.on = 1;
+    return;
+  }
+  item.on = 0;
+};
+
+const moveTab = (index: number, delta: number) => {
+  const next = index + delta;
+  if (next < 0 || next >= uiForm.tabItems.length) return;
+  const rows = uiForm.tabItems;
+  const current = rows[index];
+  if (!current) return;
+  rows.splice(index, 1);
+  rows.splice(next, 0, current);
 };
 
 const openEdit = async (row: any) => {
@@ -446,6 +595,7 @@ const openUi = async (row: any) => {
       return;
     }
     fillUiForm(res.data || row);
+    uiTab.value = 'basic';
     uiDialogVisible.value = true;
   } catch (error) {
     console.log(error);
@@ -480,11 +630,23 @@ const confirmUiDialog = async () => {
     );
     return;
   }
-  const homeTabText = String(uiForm.homeTabText || '').trim();
+  const tabItems = uiForm.tabItems.map((item) => ({
+    key: item.key,
+    text: String(item.text || '').trim().slice(0, 4),
+    on: item.required || item.on === 1 ? 1 : 0,
+  }));
+  if (tabItems.some((item) => !item.text)) {
+    ElMessage.error($t('global.wxConfig.tabBarNameRequired'));
+    return;
+  }
+  const enabledCount = tabItems.filter((item) => item.on === 1).length;
+  if (enabledCount > TAB_BAR_MAX) {
+    ElMessage.warning($t('global.wxConfig.tabBarLimit'));
+    return;
+  }
+  const homeTabText = tabItems.find((item) => item.key === 'mall')?.text || '';
   if (!homeTabText) {
-    ElMessage.error(
-      $t('global.pleaseEnter') + $t('global.wxConfig.homeTabText'),
-    );
+    ElMessage.error($t('global.wxConfig.tabBarNameRequired'));
     return;
   }
   const listBtnText = String(uiForm.listBtnText || '').trim();
@@ -517,8 +679,11 @@ const confirmUiDialog = async () => {
       enableRecharge: Number(uiForm.enablePay) === 1 ? Number(uiForm.enableRecharge) : 0,
       orderBtnText,
       homeTabText,
+      tabBarConfig: JSON.stringify(tabItems),
       listBtnText,
       themeCode: normalizeThemeCode(uiForm.themeCode),
+      orderPrintType: Number(uiForm.orderPrintType) === 2 ? 2 : 1,
+      autoPrintOrder: Number(uiForm.autoPrintOrder) === 1 ? 1 : 0,
     });
     if (res.code === 200) {
       ElMessage.success($t('global.message.success'));
@@ -534,6 +699,63 @@ const confirmUiDialog = async () => {
   }
 };
 
+const activateSqb = async () => {
+  if (!form.storeId) {
+    ElMessage.error($t('global.pleaseSelect') + $t('global.wxConfig.storeName'));
+    return;
+  }
+  if (sqbActivated.value) {
+    return;
+  }
+  if (
+    !form.sqbVendorSn.trim() ||
+    !form.sqbVendorKey.trim() ||
+    !form.sqbAppId.trim() ||
+    !form.sqbActivateCode.trim()
+  ) {
+    ElMessage.error($t('global.wxConfig.sqbActivateNeed'));
+    return;
+  }
+  form.enabled = 1;
+  activating.value = true;
+  try {
+    const res = await activateStoreSqbApi({
+      storeId: form.storeId,
+      enabled: 1,
+      payProvider: form.payProvider === 'sqb_mini' ? 'sqb_mini' : 'sqb',
+      sqbVendorSn: form.sqbVendorSn.trim(),
+      sqbVendorKey: form.sqbVendorKey.trim(),
+      sqbAppId: form.sqbAppId.trim(),
+      sqbActivateCode: form.sqbActivateCode.trim(),
+      sqbDeviceId: form.sqbDeviceId.trim(),
+      sqbNotifyPublicKey: form.sqbNotifyPublicKey,
+      sqbPluginVersion: form.sqbPluginVersion.trim(),
+      sqbWxAppId: form.sqbWxAppId.trim(),
+      sqbOperator: form.sqbOperator.trim(),
+    });
+    if (res.code === 200) {
+      fillForm(res.data || {});
+      ElMessage.success($t('global.wxConfig.sqbActivateSuccess'));
+      await getList();
+    } else {
+      ElMessage.error(res.msg || $t('global.message.error'));
+    }
+  } catch (error) {
+    console.log(error);
+  } finally {
+    activating.value = false;
+  }
+};
+
+const onPayProviderChange = (provider: string | number | boolean | undefined) => {
+  if (provider === 'wechat' || provider === 'sqb' || provider === 'sqb_mini') {
+    form.enabled = 1;
+  }
+  if (provider === 'sqb_mini' && !form.sqbWxAppId.trim()) {
+    form.sqbWxAppId = 'wxc3259a872d7605fd';
+  }
+};
+
 const confirmDialog = async () => {
   if (!form.storeId) {
     ElMessage.error(
@@ -543,19 +765,39 @@ const confirmDialog = async () => {
   }
   saving.value = true;
   try {
+    const payProvider =
+      form.payProvider === 'wechat' ||
+      form.payProvider === 'sqb' ||
+      form.payProvider === 'sqb_mini'
+        ? form.payProvider
+        : 'platform';
+    const wechat = payProvider === 'wechat';
+    const sqb = payProvider === 'sqb' || payProvider === 'sqb_mini';
     const res = await saveStoreWxConfigApi({
       storeId: form.storeId,
       enabled: Number(form.enabled),
-      appId: form.appId.trim(),
-      appSecret: form.appSecret,
-      mchId: form.mchId.trim(),
-      apiV3Key: form.apiV3Key,
-      merchantSerialNumber: form.merchantSerialNumber.trim(),
-      privateKey: form.privateKey,
-      publicKey: form.publicKey,
-      publicKeyId: form.publicKeyId.trim(),
-      notifyUrl: form.notifyUrl.trim(),
-      refundNotifyUrl: form.refundNotifyUrl.trim(),
+      payProvider,
+      appId: wechat ? form.appId.trim() : '',
+      appSecret: wechat ? form.appSecret : '',
+      mchId: wechat ? form.mchId.trim() : '',
+      apiV3Key: wechat ? form.apiV3Key : '',
+      merchantSerialNumber: wechat ? form.merchantSerialNumber.trim() : '',
+      privateKey: wechat ? form.privateKey : '',
+      publicKey: wechat ? form.publicKey : '',
+      publicKeyId: wechat ? form.publicKeyId.trim() : '',
+      notifyUrl: wechat ? form.notifyUrl.trim() : '',
+      refundNotifyUrl: wechat ? form.refundNotifyUrl.trim() : '',
+      sqbVendorSn: sqb ? form.sqbVendorSn.trim() : '',
+      sqbVendorKey: sqb ? form.sqbVendorKey : '',
+      sqbAppId: sqb ? form.sqbAppId.trim() : '',
+      sqbActivateCode: sqb ? form.sqbActivateCode : '',
+      sqbDeviceId: sqb ? form.sqbDeviceId.trim() : '',
+      sqbTerminalSn: sqb ? form.sqbTerminalSn.trim() : '',
+      sqbTerminalKey: sqb ? form.sqbTerminalKey : '',
+      sqbNotifyPublicKey: sqb ? form.sqbNotifyPublicKey : '',
+      sqbPluginVersion: sqb ? form.sqbPluginVersion.trim() : '',
+      sqbWxAppId: sqb ? form.sqbWxAppId.trim() : '',
+      sqbOperator: sqb ? form.sqbOperator.trim() : '',
     });
     if (res.code === 200) {
       ElMessage.success($t('global.message.success'));
@@ -571,7 +813,8 @@ const confirmDialog = async () => {
   }
 };
 
-onMounted(() => {
+onMounted(async () => {
+  await ensurePcStoreId();
   getList();
 });
 </script>
@@ -581,23 +824,144 @@ onMounted(() => {
     <el-alert v-if="!isAdmin" type="warning" :closable="false" show-icon class="mb-3"
       :title="$t('global.wxConfig.adminOnly')" />
     <el-alert type="info" :closable="false" show-icon class="mb-3" :title="$t('global.wxConfig.tip')" />
-    <el-card class="filter-card">
-      <Filter :form-config="formConfig" @search="search" @reset="reset" />
-    </el-card>
     <el-card class="table-box mgt5">
       <Table :table-config="tableConfig" :list="list" :total="list.length" :pagination="false"
         @handle-click="handleClick" />
     </el-card>
 
-    <el-dialog v-model="dialogVisible" :title="$t('global.wxConfig.dialogTitle')" width="720px" append-to-body
+    <el-dialog v-model="dialogVisible" :title="$t('global.wxConfig.dialogTitle')" width="800px" append-to-body
       :close-on-click-modal="false">
-      <el-form label-width="140px">
+      <el-form label-width="160px">
         <el-form-item :label="$t('global.wxConfig.storeName')">
           <span>{{ form.storeName }}</span>
         </el-form-item>
         <el-form-item :label="$t('global.wxConfig.enabled')">
           <el-switch v-model="form.enabled" :active-value="1" :inactive-value="0" />
         </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.payProvider')">
+          <el-radio-group v-model="form.payProvider" class="pay-provider-group" @change="onPayProviderChange">
+            <el-radio :value="'platform'">{{ $t('global.wxConfig.payProviderPlatform') }}</el-radio>
+            <el-radio :value="'wechat'">{{ $t('global.wxConfig.payProviderWechat') }}</el-radio>
+            <el-radio :value="'sqb'">{{ $t('global.wxConfig.payProviderSqb') }}</el-radio>
+            <el-radio :value="'sqb_mini'">{{ $t('global.wxConfig.payProviderSqbMini') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-alert
+          v-if="form.payProvider === 'platform'"
+          type="info"
+          :closable="false"
+          show-icon
+          class="mb-3"
+          :title="$t('global.wxConfig.platformReserved')"
+        />
+        <template v-else-if="isSqbProvider">
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          class="mb-3"
+          :title="form.payProvider === 'sqb_mini' ? $t('global.wxConfig.sqbMiniTip') : $t('global.wxConfig.sqbTip')"
+        />
+        <el-form-item :label="$t('global.wxConfig.sqbVendorSn')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbVendorSn" maxlength="64" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbVendorSn')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.sqbVendorKey')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbVendorKey" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbVendorKey')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.sqbAppId')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbAppId" maxlength="64" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbAppId')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.sqbActivateCode')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbActivateCode">
+              <template #append>
+                <el-button
+                  :disabled="sqbActivated"
+                  :loading="activating"
+                  @click="activateSqb"
+                >
+                  {{ $t('global.wxConfig.sqbActivate') }}
+                </el-button>
+              </template>
+            </el-input>
+            <el-tooltip :content="$t('global.wxConfig.helpSqbActivateCode')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.sqbDeviceId')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbDeviceId" maxlength="64" :placeholder="$t('global.wxConfig.sqbDevicePlaceholder')" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbDeviceId')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.sqbTerminalSn')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbTerminalSn" maxlength="64" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbTerminalSn')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.sqbTerminalKey')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbTerminalKey" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbTerminalKey')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.sqbNotifyPublicKey')">
+          <div class="field-with-tip field-with-tip--top">
+            <el-input v-model="form.sqbNotifyPublicKey" type="textarea" :rows="4" :placeholder="$t('global.wxConfig.pemPlaceholder')" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbNotifyPublicKey')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item v-if="form.payProvider === 'sqb'" :label="$t('global.wxConfig.sqbPluginVersion')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbPluginVersion" maxlength="32" placeholder="1.4.0" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbPluginVersion')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item v-if="form.payProvider === 'sqb_mini'" :label="$t('global.wxConfig.sqbWxAppId')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbWxAppId" maxlength="64" placeholder="wxc3259a872d7605fd" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbWxAppId')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item v-if="form.payProvider === 'sqb_mini'" :label="$t('global.wxConfig.sqbOperator')">
+          <div class="field-with-tip">
+            <el-input v-model="form.sqbOperator" maxlength="32" :placeholder="$t('global.wxConfig.sqbOperatorPlaceholder')" />
+            <el-tooltip :content="$t('global.wxConfig.helpSqbOperator')" placement="top">
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        </template>
+        <template v-else-if="form.payProvider === 'wechat'">
         <el-form-item :label="$t('global.wxConfig.appId')">
           <div class="field-with-tip">
             <el-input v-model="form.appId" maxlength="64" />
@@ -610,10 +974,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item :label="$t('global.wxConfig.appSecret')">
           <div class="field-with-tip">
-            <el-input v-model="form.appSecret" type="password" show-password :placeholder="form.hasAppSecret
-                ? $t('global.wxConfig.keepSecret')
-                : $t('global.wxConfig.inputSecret')
-              " />
+            <el-input v-model="form.appSecret" />
             <el-tooltip :content="$t('global.wxConfig.helpAppSecret')" placement="top">
               <el-icon class="field-tip-icon">
                 <QuestionFilled />
@@ -633,10 +994,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item :label="$t('global.wxConfig.apiV3Key')">
           <div class="field-with-tip">
-            <el-input v-model="form.apiV3Key" type="password" show-password :placeholder="form.hasApiV3Key
-                ? $t('global.wxConfig.keepSecret')
-                : $t('global.wxConfig.inputSecret')
-              " />
+            <el-input v-model="form.apiV3Key" />
             <el-tooltip :content="$t('global.wxConfig.helpApiV3Key')" placement="top">
               <el-icon class="field-tip-icon">
                 <QuestionFilled />
@@ -666,10 +1024,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item :label="$t('global.wxConfig.privateKey')">
           <div class="field-with-tip field-with-tip--top">
-            <el-input v-model="form.privateKey" type="textarea" :rows="4" :placeholder="form.hasPrivateKey
-                ? $t('global.wxConfig.keepSecret')
-                : $t('global.wxConfig.pemPlaceholder')
-              " />
+            <el-input v-model="form.privateKey" type="textarea" :rows="4" :placeholder="$t('global.wxConfig.pemPlaceholder')" />
             <el-tooltip :content="$t('global.wxConfig.helpPrivateKey')" placement="top">
               <el-icon class="field-tip-icon">
                 <QuestionFilled />
@@ -679,10 +1034,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item :label="$t('global.wxConfig.publicKey')">
           <div class="field-with-tip field-with-tip--top">
-            <el-input v-model="form.publicKey" type="textarea" :rows="4" :placeholder="form.hasPublicKey
-                ? $t('global.wxConfig.keepSecret')
-                : $t('global.wxConfig.pemPlaceholder')
-              " />
+            <el-input v-model="form.publicKey" type="textarea" :rows="4" :placeholder="$t('global.wxConfig.pemPlaceholder')" />
             <el-tooltip :content="$t('global.wxConfig.helpPublicKey')" placement="top">
               <el-icon class="field-tip-icon">
                 <QuestionFilled />
@@ -721,6 +1073,7 @@ onMounted(() => {
           </div>
         </el-form-item>
         -->
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">{{
@@ -732,8 +1085,10 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="uiDialogVisible" :title="$t('global.wxConfig.uiDialogTitle')" width="720px" append-to-body
+    <el-dialog v-model="uiDialogVisible" :title="$t('global.wxConfig.uiDialogTitle')" width="760px" append-to-body
       :close-on-click-modal="false">
+      <el-tabs v-model="uiTab">
+        <el-tab-pane :label="$t('global.wxConfig.tabBasic')" name="basic">
       <el-form label-width="160px">
         <el-form-item :label="$t('global.wxConfig.storeName')">
           <div class="field-with-tip">
@@ -793,6 +1148,10 @@ onMounted(() => {
             </el-tooltip>
           </div>
         </el-form-item>
+      </el-form>
+        </el-tab-pane>
+        <el-tab-pane :label="$t('global.wxConfig.tabMarketing')" name="marketing">
+      <el-form label-width="160px">
         <el-form-item :label="$t('global.wxConfig.miniappType')" required>
           <div class="field-with-tip">
             <el-radio-group v-model="uiForm.miniappType" @change="onMiniappTypeChange">
@@ -896,13 +1255,28 @@ onMounted(() => {
             </el-tooltip>
           </div>
         </el-form-item>
-        <el-form-item :label="$t('global.wxConfig.homeTabText')" required>
-          <div class="field-with-tip">
-            <el-input v-model="uiForm.homeTabText" maxlength="4"
-              :placeholder="$t('global.wxConfig.homeTabPlaceholder')" />
-            <el-tooltip :content="$t('global.wxConfig.helpHomeTabText')" placement="top" popper-class="wx-config-ui-help">
-              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
-            </el-tooltip>
+        <el-form-item :label="$t('global.wxConfig.tabBar')">
+          <div class="tab-bar-editor">
+            <div class="tab-bar-hint">{{ $t('global.wxConfig.helpTabBar') }}</div>
+            <div v-for="(item, index) in uiForm.tabItems" :key="item.key" class="tab-bar-row">
+              <el-checkbox
+                :model-value="item.on === 1"
+                :disabled="item.required"
+                @change="(checked) => onTabCheck(item, Boolean(checked))"
+              />
+              <el-input v-model="item.text" maxlength="4" />
+              <el-button link type="primary" :disabled="index === 0" @click="moveTab(index, -1)">
+                {{ $t('global.wxConfig.moveUp') }}
+              </el-button>
+              <el-button
+                link
+                type="primary"
+                :disabled="index === uiForm.tabItems.length - 1"
+                @click="moveTab(index, 1)"
+              >
+                {{ $t('global.wxConfig.moveDown') }}
+              </el-button>
+            </div>
           </div>
         </el-form-item>
         <el-form-item :label="$t('global.wxConfig.listBtnText')" required>
@@ -915,6 +1289,26 @@ onMounted(() => {
           </div>
         </el-form-item>
       </el-form>
+        </el-tab-pane>
+        <el-tab-pane :label="$t('global.wxConfig.tabOrder')" name="order">
+      <el-form label-width="160px">
+        <el-form-item :label="$t('global.wxConfig.orderPrintType')">
+          <el-radio-group v-model="uiForm.orderPrintType">
+            <el-radio :value="1">{{ $t('global.wxConfig.printTicket') }}</el-radio>
+            <el-radio :value="2">{{ $t('global.wxConfig.printSalesSlip') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.autoPrintOrder')">
+          <el-switch
+            v-model="uiForm.autoPrintOrder"
+            :active-value="1"
+            :inactive-value="0"
+            @change="onAutoPrintChange"
+          />
+        </el-form-item>
+      </el-form>
+        </el-tab-pane>
+      </el-tabs>
       <template #footer>
         <el-button @click="uiDialogVisible = false">{{
           $t('global.btn.cancel')
@@ -932,6 +1326,12 @@ onMounted(() => {
 
 .filter-card {
   flex-shrink: 0;
+}
+
+.pay-provider-group {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
 }
 
 .field-with-tip {
@@ -958,6 +1358,29 @@ onMounted(() => {
 }
 .field-tip-icon:hover {
   color: var(--el-color-primary);
+}
+
+.tab-bar-editor {
+  flex: 1;
+  min-width: 0;
+}
+
+.tab-bar-hint {
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary);
+}
+
+.tab-bar-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.tab-bar-row .el-input {
+  flex: 1;
 }
 
 .theme-picker {

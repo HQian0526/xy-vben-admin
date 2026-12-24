@@ -3,9 +3,8 @@
 <!-- eslint-disable no-console -->
 <!-- 商品列表页：左侧分类树 + 右侧模糊查询与列表 -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
@@ -16,16 +15,16 @@ import {
   getCatagoryListApi,
   getProductListApi,
   getStoreListApi,
+  getUnlistedWarehouseGoodsApi,
+  getWarehouseGoodsApi,
 } from '#/api';
 import Edit from '#/components/edit/index.vue';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import Tree from '#/components/tree/index.vue';
 import { $t } from '#/locales';
-import { currentMerchantStoreId, getDict, toRelativeFilePath } from '#/utils';
-
-const userStore = useUserStore();
-const isAdmin = computed(() => Number(userStore.userInfo?.identityType) === 3);
+import { ensurePcStoreId, pcStoreId } from '#/store';
+import { getDict, toRelativeFilePath } from '#/utils';
 
 /**
  * 店铺小程序权限（「系统管理-小程序权限配置」中维护）：
@@ -34,9 +33,13 @@ const isAdmin = computed(() => Number(userStore.userInfo?.identityType) === 3);
 const storeUi = reactive({
   showStock: true,
   enablePay: true,
+  miniappType: 1,
 });
 
 const showStockField = computed(() => storeUi.showStock);
+const usesWarehouse = computed(
+  () => showStockField.value && Number(storeUi.miniappType) !== 2,
+);
 const showPayFields = computed(() => storeUi.enablePay);
 
 function flagOn(value: any, fallback: boolean) {
@@ -56,6 +59,7 @@ async function loadStoreUi(storeId?: any) {
   if (!id) {
     storeUi.showStock = true;
     storeUi.enablePay = true;
+    storeUi.miniappType = 1;
     return;
   }
   try {
@@ -75,19 +79,28 @@ async function loadStoreUi(storeId?: any) {
     const defaultFlag = Number(store.miniappType) !== 2;
     storeUi.showStock = flagOn(store.showStock, defaultFlag);
     storeUi.enablePay = flagOn(store.enablePay, true);
+    storeUi.miniappType = Number(store.miniappType) === 2 ? 2 : 1;
   } catch (error) {
     console.log(error);
   }
 }
 
 const isLoading = ref(false);
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 const treeKey = ref(0);
 //* *************左侧树相关变量**************
 const treeData = ref<Array<{ id: any; label: string }>>([]); // 一层分类树数据
 const selectedCatagoryId = ref<any>(null); // 当前选中的分类id
 // 弹窗「所属分类」下拉选项（与左侧树同源）
 const catagoryOptions = reactive<Array<{ label: string; value: any }>>([]);
+const unlistedWarehouse = ref<any[]>([]);
+const warehouseGoods = ref<any[]>([]);
+const selectedWarehouse = ref<any>(null);
+const typedProductName = ref('');
+const warehousePickerVisible = ref(false);
+const warehousePickerKeyword = ref('');
+const warehousePickerId = ref('');
+const declinedWarehouseNames = ref<string[]>([]);
+const editForm = ref();
 //* *************table相关变量**************
 const productStatusDict = reactive<Array<{ label: string; value: any }>>([]); // 商品状态字典
 const total = ref(10);
@@ -178,7 +191,7 @@ const tableConfig = reactive({
         {
           type: 'danger',
           label: $t('global.btn.delete'),
-          isShow: () => true,
+          isShow: () => !showStockField.value,
         },
       ],
     },
@@ -229,6 +242,20 @@ const editConfigBase = [
     span: 24,
   },
   {
+    label: '条码',
+    name: 'barcode',
+    type: 'input',
+    span: 24,
+    placeholder: '选填',
+  },
+  {
+    label: '规格',
+    name: 'spec',
+    type: 'input',
+    span: 24,
+    placeholder: '选填，如 1*15',
+  },
+  {
     label: $t('global.product.price'),
     name: 'price',
     type: 'input',
@@ -255,7 +282,7 @@ const editConfigBase = [
     name: 'productNum',
     type: 'input',
     span: 24,
-    placeholder: '选填',
+    placeholder: '选填，作为期初库存',
   },
   {
     label: $t('global.product.productStatus'),
@@ -271,6 +298,16 @@ const editConfigBase = [
     span: 24,
     min: 0,
   },
+  // {
+  //   label: $t('global.product.homeRecommend'),
+  //   name: 'homeRecommend',
+  //   type: 'select',
+  //   span: 24,
+  //   options: [
+  //     { label: '否', value: 0 },
+  //     { label: '是', value: 1 },
+  //   ],
+  // },
   {
     label: $t('global.product.remark'),
     name: 'remark',
@@ -282,21 +319,58 @@ const editConfigBase = [
     name: 'productImg',
     type: 'uploadImg',
     span: 24,
-    limit: 1,
+    limit: 3,
+    sortable: true,
+    tip: '最多上传3张，拖动图片可调整顺序，第一张为封面',
   },
 ];
 const editConfig = computed(() =>
-  editConfigBase.filter((item) => {
-    // 未开启「库存是否展示」→ 不显示库存设置
-    if (item.name === 'productNum') {
-      return showStockField.value;
-    }
-    // 未开启「是否接入支付功能」→ 不显示价格、会员价
-    if (item.name === 'price' || item.name === 'memberPrice') {
-      return showPayFields.value;
-    }
-    return true;
-  }),
+  editConfigBase
+    .filter((item) => {
+      // 未开启「库存是否展示」→ 不显示库存设置
+      if (item.name === 'productNum') {
+        return showStockField.value;
+      }
+      // 未开启「是否接入支付功能」→ 不显示价格、会员价
+      if (item.name === 'price' || item.name === 'memberPrice') {
+        return showPayFields.value;
+      }
+      return true;
+    })
+    .map((item) => {
+      const adding = formTitle.value === $t('global.btn.add');
+      if (item.name === 'productName' && adding && usesWarehouse.value) {
+        return {
+          ...item,
+          type: 'autocomplete',
+          placeholder: '请输入商品名称，若商品不在仓库中，则自动同步到仓库',
+          fetchSuggestions: fetchWarehouseSuggestions,
+          formatSuggestion: formatWarehouseSuggestion,
+          onSelect: applyWarehouseSuggestion,
+          onInput: onProductNameInput,
+          onBlur: onProductNameBlur,
+          append: {
+            label: '从仓库选择',
+            filter: openWarehousePicker,
+          },
+        };
+      }
+      if (item.name !== 'productNum') {
+        return item;
+      }
+      const fromWarehouse = Boolean(selectedWarehouse.value);
+      return {
+        ...item,
+        readonly: !adding || fromWarehouse,
+        placeholder: !adding
+          ? usesWarehouse.value
+            ? '库存请通过仓库入库调整'
+            : '库存不可修改'
+          : fromWarehouse
+            ? '已带出仓库库存，不可修改'
+            : '选填，作为期初库存',
+      };
+    }),
 );
 // 弹窗表单校验规则：价格、库存均为选填，只保留格式校验
 const editRules = computed<Record<string, any>>(() => {
@@ -343,30 +417,9 @@ const handleTreeSelected = (currentData: any) => {
   getProductList();
 };
 
-const clearCatagoryAndList = () => {
-  selectedCatagoryId.value = null;
-  treeKey.value += 1;
-  treeData.value = [];
-  catagoryOptions.splice(0, catagoryOptions.length);
-  list.length = 0;
-  total.value = 0;
-};
-
 const search = async (form: any) => {
-  const prevStoreId = String(searchParams.value.storeId || '');
-  const nextStoreId = String(form?.storeId || '');
   searchParams.value = { ...form };
   pageInfo.pageNum = 1;
-  if (isAdmin.value && !nextStoreId) {
-    ElMessage.warning($t('global.product.selectStore'));
-    clearCatagoryAndList();
-    return;
-  }
-  if (isAdmin.value && prevStoreId !== nextStoreId) {
-    selectedCatagoryId.value = null;
-    treeKey.value += 1;
-    await Promise.all([getCatagoryTree(), loadStoreUi(nextStoreId)]);
-  }
   getProductList();
 };
 
@@ -376,10 +429,6 @@ const reset = () => {
   });
   searchParams.value = {};
   pageInfo.pageNum = 1;
-  if (isAdmin.value) {
-    clearCatagoryAndList();
-    return;
-  }
   selectedCatagoryId.value = null;
   treeKey.value += 1;
   getCatagoryTree();
@@ -402,6 +451,18 @@ const handleClick = async (row: any, label: string) => {
       formInfo.value = {
         ...row,
       }; // 确保是新的对象引用
+      if (
+        row.catagoryId &&
+        !catagoryOptions.some(
+          (item) => String(item.value) === String(row.catagoryId),
+        )
+      ) {
+        catagoryOptions.push({
+          label: row.catagoryName || String(row.catagoryId),
+          value: row.catagoryId,
+          keepValue: true,
+        });
+      }
       // 打开前同步一次店铺权限，避免切换店铺后权限过期
       await loadStoreUi(resolveUiStoreId());
       itemVisible.value = true;
@@ -463,10 +524,9 @@ const confirmDialog = async (title: string, data: any) => {
     ElMessage.warning('会员价须低于常规价');
     return;
   }
-  if (isAdmin.value) {
-    const storeId = searchParams.value.storeId;
-    payload.storeId =
-      storeId != null && storeId !== '' ? String(storeId) : undefined;
+  const storeId = resolveStoreId();
+  if (storeId) {
+    payload.storeId = storeId;
   } else {
     delete payload.storeId;
   }
@@ -475,8 +535,25 @@ const confirmDialog = async (title: string, data: any) => {
     delete payload.price;
     delete payload.memberPrice;
   }
-  if (!showStockField.value) {
+  if (!showStockField.value || title !== $t('global.btn.add')) {
     delete payload.productNum;
+    delete payload.warehouseGoodsBizId;
+    delete payload.syncWarehouse;
+  }
+  if (usesWarehouse.value && title === $t('global.btn.add')) {
+    const bound = await ensureWarehouseChoice(payload);
+    if (!bound) {
+      return;
+    }
+    if (selectedWarehouse.value) {
+      payload.warehouseGoodsBizId = String(selectedWarehouse.value.goodsId);
+      payload.productName = selectedWarehouse.value.goodsName;
+      payload.productNum = selectedWarehouse.value.stockQty ?? 0;
+      delete payload.syncWarehouse;
+    } else {
+      delete payload.warehouseGoodsBizId;
+      payload.syncWarehouse = true;
+    }
   }
   // 价格、库存为选填：空值统一转 null，避免空字符串提交到后端
   ['price', 'productNum'].forEach((key) => {
@@ -535,19 +612,24 @@ const confirmDialog = async (title: string, data: any) => {
 
 // 新增
 const handleAdd = async () => {
-  if (isAdmin.value && !searchParams.value.storeId) {
+  if (!resolveStoreId()) {
     ElMessage.warning($t('global.product.selectStore'));
     return;
   }
   formTitle.value = $t('global.btn.add');
+  selectedWarehouse.value = null;
+  typedProductName.value = '';
+  declinedWarehouseNames.value = [];
   // 默认挂到当前选中分类（可在弹窗下拉中修改），状态默认上架（1）
   formInfo.value = {
     catagoryId: selectedCatagoryId.value || undefined,
     productStatus: 1,
     orderNum: 0,
+    homeRecommend: 0,
   };
   // 打开前同步一次店铺权限，避免切换店铺后权限过期
   await loadStoreUi(resolveUiStoreId());
+  await loadWarehouseSuggestions();
   itemVisible.value = true;
 };
 
@@ -613,18 +695,265 @@ const handleDelete = (row: any) => {
   }
 };
 
-const resolveStoreId = () => {
-  const storeId = searchParams.value.storeId;
-  return storeId != null && storeId !== '' ? String(storeId) : '';
+let warehousePrompting = false;
+
+const isWarehouseListed = (item: any) => {
+  if (item?.listed === undefined || item?.listed === null || item?.listed === '') {
+    return false;
+  }
+  return Number(item.listed) !== 0;
 };
 
-/** 当前正在录入商品的店铺：管理员按过滤框所选店铺，商户取当前经营店铺 */
-const resolveUiStoreId = () => {
-  if (isAdmin.value) {
-    return resolveStoreId();
-  }
-  return currentMerchantStoreId(userStore.userInfo);
+const warehouseSuggestionSource = () =>
+  warehouseGoods.value.length > 0 ? warehouseGoods.value : unlistedWarehouse.value;
+
+const formatWarehouseSuggestion = (option: any) => {
+  const stockText = `库存 ${option.stockQty ?? 0}`;
+  return isWarehouseListed(option)
+    ? `${option.goodsName}（已上架，${stockText}）`
+    : `${option.goodsName}（${stockText}）`;
 };
+
+const fetchWarehouseSuggestions = (query: string, callback: (items: any[]) => void) => {
+  const keyword = String(query || '').trim().toLowerCase();
+  const items = warehouseSuggestionSource()
+    .filter((item) => {
+      const name = String(item.goodsName || '').toLowerCase();
+      return !keyword || name.includes(keyword);
+    })
+    .map((item) => ({
+      value: item.goodsName,
+      goodsId: String(item.goodsId),
+      goodsName: item.goodsName,
+      barcode: item.barcode || '',
+      spec: item.spec || '',
+      stockQty: item.stockQty ?? 0,
+      listed: item.listed ?? 0,
+    }));
+  callback(items);
+};
+
+const applyWarehouseSuggestion = (item: any, formData?: Record<string, any>) => {
+  if (isWarehouseListed(item)) {
+    ElMessage.warning(`仓库中的「${item.goodsName}」已经上架，请换一个商品名称`);
+    return;
+  }
+  selectedWarehouse.value = item;
+  typedProductName.value = String(item.goodsName || '').trim();
+  const target = formData || editForm.value?.getFormData?.();
+  if (target) {
+    target.productName = item.goodsName;
+    target.barcode = item.barcode || '';
+    target.spec = item.spec || '';
+    target.productNum = item.stockQty ?? 0;
+  }
+};
+
+const pickerWarehouseGoods = computed(() => {
+  const keyword = warehousePickerKeyword.value.trim().toLowerCase();
+  return warehouseSuggestionSource().filter((item) => {
+    const name = String(item.goodsName || '').toLowerCase();
+    return !keyword || name.includes(keyword);
+  });
+});
+
+const openWarehousePicker = async () => {
+  if (!usesWarehouse.value) {
+    return;
+  }
+  await loadWarehouseSuggestions();
+  warehousePickerKeyword.value = '';
+  warehousePickerId.value = selectedWarehouse.value
+    ? String(selectedWarehouse.value.goodsId)
+    : '';
+  warehousePickerVisible.value = true;
+};
+
+const chooseWarehouseRow = (row: any) => {
+  if (isWarehouseListed(row)) {
+    ElMessage.warning(`仓库中的「${row.goodsName}」已经上架，请选择其他货品`);
+    return;
+  }
+  warehousePickerId.value = String(row.goodsId);
+};
+
+const confirmWarehousePicker = () => {
+  const hit = warehouseSuggestionSource().find(
+    (item) => String(item.goodsId) === String(warehousePickerId.value),
+  );
+  if (!hit) {
+    ElMessage.warning('请选择仓库货品');
+    return;
+  }
+  if (isWarehouseListed(hit)) {
+    ElMessage.warning(`仓库中的「${hit.goodsName}」已经上架，请选择其他货品`);
+    return;
+  }
+  applyWarehouseSuggestion(
+    {
+      goodsId: String(hit.goodsId),
+      goodsName: hit.goodsName,
+      barcode: hit.barcode || '',
+      spec: hit.spec || '',
+      stockQty: hit.stockQty ?? 0,
+      listed: hit.listed ?? 0,
+    },
+    editForm.value?.getFormData?.(),
+  );
+  warehousePickerVisible.value = false;
+};
+
+const readProductName = (value: any, formData?: Record<string, any>) => {
+  if (typeof value === 'string' || typeof value === 'number') {
+    return String(value).trim();
+  }
+  const fromEvent = value?.target?.value;
+  if (fromEvent !== undefined && fromEvent !== null) {
+    return String(fromEvent).trim();
+  }
+  return String(formData?.productName || '').trim();
+};
+
+const onProductNameInput = (value: any, formData?: Record<string, any>) => {
+  const target = formData || editForm.value?.getFormData?.();
+  const name = readProductName(value, target);
+  typedProductName.value = name;
+  if (
+    selectedWarehouse.value &&
+    name !== String(selectedWarehouse.value.goodsName || '').trim()
+  ) {
+    selectedWarehouse.value = null;
+    if (target) {
+      target.productNum = '';
+    }
+  }
+};
+
+watch(
+  () => editForm.value?.getFormData?.()?.productName,
+  (name) => {
+    if (!itemVisible.value || formTitle.value !== $t('global.btn.add')) {
+      return;
+    }
+    onProductNameInput(name, editForm.value?.getFormData?.());
+  },
+);
+
+const findWarehouseByName = (name: string) => {
+  const target = name.trim();
+  return (
+    unlistedWarehouse.value.find(
+      (item) => String(item.goodsName || '').trim() === target,
+    ) ||
+    warehouseGoods.value.find(
+      (item) => String(item.goodsName || '').trim() === target,
+    )
+  );
+};
+
+const onProductNameBlur = async (formData: Record<string, any>) => {
+  if (!usesWarehouse.value || formTitle.value !== $t('global.btn.add')) {
+    return;
+  }
+  window.setTimeout(() => {
+    if (selectedWarehouse.value) {
+      return;
+    }
+    void promptWarehouseDuplicate(String(formData.productName || ''), formData);
+  }, 200);
+};
+
+const promptWarehouseDuplicate = async (
+  rawName: string,
+  formData?: Record<string, any>,
+) => {
+  const name = rawName.trim();
+  if (
+    warehousePrompting ||
+    !name ||
+    selectedWarehouse.value ||
+    declinedWarehouseNames.value.includes(name)
+  ) {
+    return !warehousePrompting;
+  }
+  warehousePrompting = true;
+  try {
+    const hit = findWarehouseByName(name);
+    if (!hit) {
+      return true;
+    }
+    if (isWarehouseListed(hit)) {
+      ElMessage.warning(`仓库中的「${name}」已经上架，请换一个商品名称`);
+      return false;
+    }
+    await ElMessageBox.confirm(
+      `仓库中已有同名货品「${name}」，是否使用仓库中对应的商品？`,
+      $t('global.tip'),
+      {
+        confirmButtonText: '是',
+        cancelButtonText: '否',
+        type: 'warning',
+        distinguishCancelAndClose: true,
+      },
+    );
+    applyWarehouseSuggestion(
+      {
+        goodsId: String(hit.goodsId),
+        goodsName: hit.goodsName,
+        stockQty: hit.stockQty ?? 0,
+        listed: hit.listed ?? 0,
+      },
+      formData,
+    );
+    return true;
+  } catch (action) {
+    if (action === 'cancel') {
+      declinedWarehouseNames.value.push(name);
+      selectedWarehouse.value = null;
+      return true;
+    }
+    return false;
+  } finally {
+    warehousePrompting = false;
+  }
+};
+
+const ensureWarehouseChoice = async (payload: Record<string, any>) => {
+  if (selectedWarehouse.value) {
+    return true;
+  }
+  return promptWarehouseDuplicate(String(payload.productName || ''), payload);
+};
+
+const loadWarehouseSuggestions = async () => {
+  unlistedWarehouse.value = [];
+  warehouseGoods.value = [];
+  if (!usesWarehouse.value) {
+    return;
+  }
+  const storeId = resolveStoreId();
+  if (!storeId) {
+    return;
+  }
+  try {
+    const [unlistedRes, allRes] = await Promise.all([
+      getUnlistedWarehouseGoodsApi({ storeId }),
+      getWarehouseGoodsApi({ storeId, pageNum: 1, pageSize: 9999 }),
+    ]);
+    if (unlistedRes.code === 200) {
+      unlistedWarehouse.value = unlistedRes.data || [];
+    }
+    if (allRes.code === 200) {
+      warehouseGoods.value = allRes.data?.list || [];
+    }
+  } catch (error) {
+    console.log(error);
+  }
+};
+
+const resolveStoreId = () => pcStoreId();
+
+const resolveUiStoreId = () => pcStoreId();
 
 // 获取商品列表
 const getProductList = async () => {
@@ -635,13 +964,8 @@ const getProductList = async () => {
     // 左侧树选中的分类；未选则查该店全部商品
     catagoryId: selectedCatagoryId.value || undefined,
   };
-  if (isAdmin.value) {
-    const storeId = resolveStoreId();
-    if (!storeId) {
-      list.length = 0;
-      total.value = 0;
-      return;
-    }
+  const storeId = resolveStoreId();
+  if (storeId) {
     obj.storeId = storeId;
   } else {
     delete obj.storeId;
@@ -688,19 +1012,19 @@ const applyCatagorySource = (listData: any[]) => {
 // 获取左侧分类树：管理员按所选店铺，商户由后端限定本店
 const getCatagoryTree = async () => {
   const params: Record<string, any> = {};
-  if (isAdmin.value) {
-    const storeId = resolveStoreId();
-    if (!storeId) {
-      applyCatagorySource([]);
-      return;
-    }
-    params.storeId = storeId;
+  const storeId = resolveStoreId();
+  if (!storeId) {
+    applyCatagorySource([]);
+    return;
   }
+  params.storeId = storeId;
   try {
     const res = await getCatagoryListApi(params);
     if (res.code === 200) {
       const source = res.data?.list || res.data || [];
-      const listData = Array.isArray(source) ? source : [];
+      const listData = (Array.isArray(source) ? source : []).filter(
+        (item: any) => Number(item.catagoryStatus) === 1,
+      );
       applyCatagorySource(listData);
     } else {
       ElMessage({
@@ -713,50 +1037,12 @@ const getCatagoryTree = async () => {
   }
 };
 
-const getStoreList = async () => {
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1, deleted: 0 });
-    if (res.code === 200) {
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...(res.data.list || []).map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-          keepValue: true,
-        })),
-      );
-    } else {
-      ElMessage({
-        type: 'error',
-        message: $t('global.message.error'),
-      });
-    }
-  } catch (error) {
-    console.log(error);
-  }
-};
-
 onMounted(async () => {
-  // 获取商品状态字典值
   const dict1 = await getDict('product_status');
   productStatusDict.splice(0, productStatusDict.length, ...dict1);
-  if (isAdmin.value) {
-    formConfig.list.unshift({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.product.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.product.storeName')}`,
-      options: storeDict,
-      searchOnChange: true,
-    });
-    await getStoreList();
-    return;
-  }
+  await ensurePcStoreId();
   await getCatagoryTree();
-  // 商户：按当前经营店铺的小程序权限决定价格/库存是否可录入
-  await loadStoreUi(currentMerchantStoreId(userStore.userInfo));
+  await loadStoreUi(resolveUiStoreId());
   getProductList();
 });
 </script>
@@ -811,6 +1097,52 @@ onMounted(async () => {
       @close="closeDialog"
       @confirm="confirmDialog"
     />
+    <el-dialog
+      v-model="warehousePickerVisible"
+      title="从仓库选择"
+      width="640px"
+      append-to-body
+    >
+      <el-input
+        v-model="warehousePickerKeyword"
+        clearable
+        placeholder="搜索货品名称"
+      />
+      <el-table
+        class="warehouse-picker-table"
+        :data="pickerWarehouseGoods"
+        highlight-current-row
+        max-height="360"
+        @row-click="chooseWarehouseRow"
+      >
+        <el-table-column width="56">
+          <template #default="{ row }">
+            <el-radio
+              v-model="warehousePickerId"
+              :value="String(row.goodsId)"
+              :disabled="isWarehouseListed(row)"
+              @click.stop
+            >
+              &nbsp;
+            </el-radio>
+          </template>
+        </el-table-column>
+        <el-table-column prop="goodsName" label="货品名称" min-width="160" />
+        <el-table-column prop="stockQty" label="库存" width="90" />
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            {{ isWarehouseListed(row) ? '已上架' : '未上架' }}
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="pickerWarehouseGoods.length === 0" class="warehouse-picker-empty">
+        当前店铺仓库暂无匹配货品
+      </div>
+      <template #footer>
+        <el-button @click="warehousePickerVisible = false">取消</el-button>
+        <el-button type="primary" @click="confirmWarehousePicker">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -824,7 +1156,7 @@ onMounted(async () => {
 
 .tree-card {
   flex-shrink: 0;
-  width: 240px;
+  width: 200px;
   min-height: 0;
   overflow-y: auto;
 }
@@ -852,5 +1184,15 @@ onMounted(async () => {
 .button-group {
   display: inline-flex;
   margin-left: 10px;
+}
+
+.warehouse-picker-table {
+  margin-top: 12px;
+}
+
+.warehouse-picker-empty {
+  margin-top: 12px;
+  color: var(--el-text-color-secondary);
+  text-align: center;
 }
 </style>

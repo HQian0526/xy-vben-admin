@@ -284,13 +284,6 @@ const editConfig = reactive([
     options: storeStatusDict,
   },
   {
-    label: $t('global.store.expired'),
-    name: 'expired',
-    type: 'select',
-    readonly: false,
-    options: expiredDict,
-  },
-  {
     label: $t('global.store.shopStatus'),
     name: 'shopStatus',
     type: 'select',
@@ -336,13 +329,6 @@ const editConfig = reactive([
     readonly: false,
     disableWhen: { field: 'storeType', values: [1] },
     clearWhenDisabled: true,
-  },
-  {
-    label: $t('global.store.storeAddress'),
-    name: 'address',
-    type: 'textarea',
-    readonly: false,
-    span: 24,
   },
   {
     label: $t('global.store.remark'),
@@ -395,13 +381,6 @@ const editRules = reactive({
     {
       required: true,
       message: $t('global.store.idCardNo') + $t('global.required'),
-      trigger: 'blur',
-    },
-  ],
-  address: [
-    {
-      required: true,
-      message: $t('global.store.storeAddress') + $t('global.required'),
       trigger: 'blur',
     },
   ],
@@ -509,6 +488,9 @@ const confirmDialog = async (title: string, data: any) => {
   };
   try {
     const payload = { ...data, ...obj };
+    // 到期由类型和到期时间计算；地址在店铺资料页维护，避免编辑时用列表旧值覆盖
+    delete payload.expired;
+    delete payload.address;
     const storeType = Number(payload.storeType);
     if (storeType === 1) {
       payload.storeTime = null;

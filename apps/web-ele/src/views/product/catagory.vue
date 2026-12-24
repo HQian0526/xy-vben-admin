@@ -3,9 +3,8 @@
 <!-- eslint-disable no-console -->
 <!-- 商品分类列表页 -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
@@ -14,21 +13,15 @@ import {
   deleteCatagoryApi,
   editCatagoryApi,
   getCatagoryListApi,
-  getStoreListApi,
 } from '#/api';
 import Edit from '#/components/edit/index.vue';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 import { getDict } from '#/utils';
 
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
-
 const isLoading = ref(false);
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 //* *************table相关变量**************
 const catagoryStatusDict = reactive<Array<{ label: string; value: any }>>([]); // 商品分类状态字典
 const total = ref(10);
@@ -66,6 +59,7 @@ const tableConfig = reactive({
       prop: 'catagoryStatus',
       label: $t('global.product.catagoryStatus'),
       type: 'select',
+      width: '260px',
       options: catagoryStatusDict,
       // filter: (value: any) => {
       //   return value
@@ -157,12 +151,6 @@ const editRules = reactive({
 const search = (form: any) => {
   searchParams.value = { ...form };
   pageInfo.pageNum = 1;
-  if (isAdmin.value && !resolveStoreId()) {
-    ElMessage.warning($t('global.product.selectStore'));
-    list.length = 0;
-    total.value = 0;
-    return;
-  }
   getCatagoryList();
 };
 
@@ -172,11 +160,6 @@ const reset = () => {
   });
   searchParams.value = {};
   pageInfo.pageNum = 1;
-  if (isAdmin.value) {
-    list.length = 0;
-    total.value = 0;
-    return;
-  }
   getCatagoryList();
 };
 
@@ -252,9 +235,9 @@ const confirmDialog = async (title: string, data: any) => {
   console.log('title', title);
   console.log('data', data);
   const payload = { ...data };
-  if (isAdmin.value) {
-    const storeId = resolveStoreId();
-    payload.storeId = storeId || undefined;
+  const storeId = resolveStoreId();
+  if (storeId) {
+    payload.storeId = storeId;
   } else {
     delete payload.storeId;
   }
@@ -282,7 +265,7 @@ const confirmDialog = async (title: string, data: any) => {
 
 // 新增
 const handleAdd = () => {
-  if (isAdmin.value && !resolveStoreId()) {
+  if (!resolveStoreId()) {
     ElMessage.warning($t('global.product.selectStore'));
     return;
   }
@@ -330,10 +313,7 @@ const handleDelete = (row: any) => {
   }
 };
 
-const resolveStoreId = () => {
-  const storeId = searchParams.value.storeId;
-  return storeId != null && storeId !== '' ? String(storeId) : '';
-};
+const resolveStoreId = () => pcStoreId();
 
 // 获取商品分类列表
 const getCatagoryList = async () => {
@@ -342,17 +322,13 @@ const getCatagoryList = async () => {
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
-  if (isAdmin.value) {
-    const storeId = resolveStoreId();
-    if (!storeId) {
-      list.length = 0;
-      total.value = 0;
-      return;
-    }
-    obj.storeId = storeId;
-  } else {
-    delete obj.storeId;
+  const storeId = resolveStoreId();
+  if (!storeId) {
+    list.length = 0;
+    total.value = 0;
+    return;
   }
+  obj.storeId = storeId;
   try {
     isLoading.value = true;
     const res = await getCatagoryListApi(obj);
@@ -375,47 +351,27 @@ const getCatagoryList = async () => {
   }
 };
 
-const getStoreList = async () => {
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1, deleted: 0 });
-    if (res.code === 200) {
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...(res.data.list || []).map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-          keepValue: true,
-        })),
-      );
-    } else {
-      ElMessage({
-        type: 'error',
-        message: $t('global.message.error'),
-      });
-    }
-  } catch (error) {
-    console.log(error);
+const catagoryStatusLabel = (value: any, fallback: string) => {
+  if (Number(value) === 1) {
+    return '上架到小程序';
   }
+  if (Number(value) === 0) {
+    return '收回仓库，小程序端不展示';
+  }
+  return fallback;
 };
 
 onMounted(async () => {
-  // 获取商品分类状态字典值
   const dict1 = await getDict('product_status');
-  catagoryStatusDict.splice(0, catagoryStatusDict.length, ...dict1);
-  if (isAdmin.value) {
-    formConfig.list.unshift({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.product.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.product.storeName')}`,
-      options: storeDict,
-      searchOnChange: true,
-    });
-    await getStoreList();
-    return;
-  }
+  catagoryStatusDict.splice(
+    0,
+    catagoryStatusDict.length,
+    ...dict1.map((item) => ({
+      ...item,
+      label: catagoryStatusLabel(item.value, item.label),
+    })),
+  );
+  await ensurePcStoreId();
   getCatagoryList();
 });
 </script>

@@ -1,0 +1,16 @@
+{
+  "auth": {
+    "login": "Masuk",
+    "register": "Daftar",
+    "codeLogin": "Masuk dengan kode",
+    "qrcodeLogin": "Masuk dengan kode QR",
+    "forgetPassword": "Lupa kata sandi"
+  },
+  "dashboard": {
+    "title": "Ringkasan",
+    "home": "Beranda",
+    "about": "Tentang kami",
+    "analytics": "Analitik",
+    "workspace": "Ruang kerja"
+  }
+}

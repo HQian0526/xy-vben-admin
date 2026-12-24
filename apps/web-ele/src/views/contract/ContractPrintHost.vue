@@ -59,6 +59,8 @@ const dialogVisible = computed({
 }
 
 .print-preview :deep(.print-sheet) {
+  width: min(100%, 190mm);
+  margin: 0 auto;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
 }
 </style>
@@ -99,6 +101,10 @@ const dialogVisible = computed({
     pointer-events: auto !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+  }
+
+  .contract-print-root .print-sheet {
+    padding: 0 !important;
   }
 }
 </style>

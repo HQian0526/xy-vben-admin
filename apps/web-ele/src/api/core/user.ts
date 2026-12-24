@@ -18,6 +18,13 @@ export async function switchStoreApi(data: { lastStoreId: number | string }) {
 }
 
 /**
+ * 当前账号可切换的门店。商家只有名下门店，管理员是全部门店。
+ */
+export async function getSwitchableStoresApi() {
+  return requestClient.get('/user/switchableStores');
+}
+
+/**
  * 获取用户列表
  */
 export async function getUserListApi(param: any) {

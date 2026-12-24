@@ -60,6 +60,10 @@ export async function saveStoreWxConfigApi(data: any) {
   return requestClient.put('/storeWxConfig', data);
 }
 
+export async function activateStoreSqbApi(data: any) {
+  return requestClient.post('/storeWxConfig/activateSqb', data);
+}
+
 export async function saveStoreMiniappUiApi(data: any) {
   return requestClient.put('/storeWxConfig/miniappUi', data);
 }
@@ -92,6 +96,12 @@ export async function testStorePrinterApi(storeId: string | number) {
 
 export async function reprintMallOrderApi(orderNo: string) {
   return requestClient.post('/storePrinter/reprint', {}, {
+    params: { orderNo },
+  });
+}
+
+export async function getMallOrderPrintDataApi(orderNo: string) {
+  return requestClient.get('/storePrinter/printData', {
     params: { orderNo },
   });
 }

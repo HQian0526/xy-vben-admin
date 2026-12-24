@@ -9,6 +9,7 @@ import { useUserStore } from '@vben/stores';
 import { ElMessage } from 'element-plus';
 
 import { getDashboardOverviewApi } from '#/api';
+import { ensurePcStoreId } from '#/store';
 
 interface Overview {
   storeId?: string;
@@ -339,7 +340,8 @@ function renderCharts() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  await ensurePcStoreId();
   loadOverview();
 });
 

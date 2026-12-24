@@ -15,7 +15,6 @@ import {
   exportContractApi,
   getContractDetailApi,
   getContractListApi,
-  getStoreListApi,
   initiateSignApi,
   platformSignApi,
   voidContractApi,
@@ -23,6 +22,7 @@ import {
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 import { resolveFileUrl } from '#/utils';
 
 import ContractPrintHost from './ContractPrintHost.vue';
@@ -41,7 +41,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 const list = reactive<any[]>([]);
 
 function saveBlob(data: any, filename: string) {
@@ -400,11 +399,15 @@ const handleExport = async () => {
 };
 
 const getList = async () => {
-  const obj = {
+  const obj: Record<string, any> = {
     ...searchParams.value,
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.storeId = storeId;
+  }
   try {
     isLoading.value = true;
     const res = await getContractListApi(obj);
@@ -422,33 +425,8 @@ const getList = async () => {
   }
 };
 
-const getStoreList = async () => {
-  const res = await getStoreListApi({ pageSize: 9999, pageNum: 1 });
-  if (res.code === 200) {
-    storeDict.splice(
-      0,
-      storeDict.length,
-      ...(res.data.list || []).map((item: any) => ({
-        label: item.storeName,
-        value: String(item.storeId),
-        keepValue: true,
-      })),
-    );
-  }
-};
-
 onMounted(async () => {
-  if (isAdmin.value) {
-    formConfig.list.push({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.contract.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.contract.storeName')}`,
-      options: storeDict,
-    });
-    await getStoreList();
-  }
+  await ensurePcStoreId();
   getList();
 });
 </script>

@@ -4,7 +4,6 @@
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
@@ -12,18 +11,13 @@ import {
   addStoreStaffApi,
   deleteStoreStaffApi,
   editStoreStaffApi,
-  getStoreListApi,
   getStoreStaffListApi,
 } from '#/api';
 import Edit from '#/components/edit/index.vue';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const isLoading = ref(false);
 const total = ref(0);
@@ -32,7 +26,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 // 暂时不需要停用，状态筛选先关掉
 // const statusDict = [
 //   { label: $t('global.storeStaff.enabled'), value: 1 },
@@ -142,15 +135,6 @@ const formInfo = ref({});
 const isEdit = computed(() => formTitle.value === $t('global.btn.edit'));
 const editConfig = computed(() => {
   const fields: Array<Record<string, any>> = [];
-  if (isAdmin.value && !isEdit.value) {
-    fields.push({
-      label: $t('global.storeStaff.storeName'),
-      name: 'storeId',
-      type: 'select',
-      span: 24,
-      options: storeDict,
-    });
-  }
   fields.push({
     label: $t('global.storeStaff.phone'),
     name: 'phone',
@@ -191,15 +175,6 @@ const editRules = computed(() => {
         trigger: 'blur',
       },
     ];
-    if (isAdmin.value) {
-      rules.storeId = [
-        {
-          required: true,
-          message: $t('global.storeStaff.storeName') + $t('global.required'),
-          trigger: 'change',
-        },
-      ];
-    }
   }
   return rules;
 });
@@ -285,10 +260,9 @@ const confirmDialog = async (_title: string, data: any) => {
       phone: data.phone,
       remark: data.remark,
     };
-    if (!isAdmin.value) {
-      delete payload.storeId;
-    } else if (data.storeId != null && data.storeId !== '') {
-      payload.storeId = String(data.storeId);
+    const storeId = pcStoreId();
+    if (storeId) {
+      payload.storeId = storeId;
     }
     const res = await addStoreStaffApi(payload);
     if (res.code === 200) {
@@ -372,10 +346,11 @@ const getStaffList = async () => {
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
-  if (!isAdmin.value) {
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.storeId = storeId;
+  } else {
     delete obj.storeId;
-  } else if (obj.storeId != null && obj.storeId !== '') {
-    obj.storeId = String(obj.storeId);
   }
   try {
     isLoading.value = true;
@@ -397,37 +372,8 @@ const getStaffList = async () => {
   }
 };
 
-const getStoreList = async () => {
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1, deleted: 0 });
-    if (res.code === 200) {
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...(res.data.list || []).map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-          keepValue: true,
-        })),
-      );
-    }
-  } catch (error) {
-    console.log(error);
-  }
-};
-
 onMounted(async () => {
-  if (isAdmin.value) {
-    formConfig.list.push({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.storeStaff.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.storeStaff.storeName')}`,
-      options: storeDict,
-    });
-    await getStoreList();
-  }
+  await ensurePcStoreId();
   getStaffList();
 });
 </script>

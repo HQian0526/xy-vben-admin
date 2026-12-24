@@ -196,6 +196,13 @@ const editRules = reactive({
       trigger: 'blur',
     },
   ],
+  identityType: [
+    {
+      required: true,
+      message: $t('global.user.identity') + $t('global.required'),
+      trigger: 'change',
+    },
+  ],
   phone: [
     {
       required: true,

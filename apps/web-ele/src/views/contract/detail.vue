@@ -13,13 +13,13 @@ import {
   getContractDetailApi,
   getContractTempApi,
   getContractVarApi,
-  getStoreListApi,
   initiateSignApi,
   platformSignApi,
   previewContractContentApi,
   voidContractApi,
 } from '#/api';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 import { resolveFileUrl } from '#/utils';
 
 import ContractBodyEditor from './ContractBodyEditor.vue';
@@ -37,7 +37,6 @@ const initiating = ref(false);
 const statusLabel = ref('');
 const platformSignStatus = ref(0);
 const merchantSignImage = ref('');
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 const filling = ref(false);
 const varCatalog = ref<
   Array<{ key: string; label: string; sourceType: number; defaultValue: string }>
@@ -71,20 +70,6 @@ const form = reactive({
 const isDraft = computed(
   () => !form.contractNo || Number(form.contractStatus) === 0,
 );
-
-const loadStores = async () => {
-  const res = await getStoreListApi({ pageSize: 9999, pageNum: 1 });
-  if (res.code === 200) {
-    storeDict.splice(
-      0,
-      storeDict.length,
-      ...(res.data.list || []).map((item: any) => ({
-        label: item.storeName,
-        value: String(item.storeId),
-      })),
-    );
-  }
-};
 
 const loadVars = async () => {
   try {
@@ -318,10 +303,15 @@ const handleVoid = () => {
 };
 
 onMounted(async () => {
-  await Promise.all([loadStores(), loadTemplates(), loadVars()]);
+  await ensurePcStoreId();
+  await Promise.all([loadTemplates(), loadVars()]);
   const no = String(route.query.no || '');
   if (no) {
     await loadDetail(no);
+    return;
+  }
+  if (!form.storeId) {
+    form.storeId = pcStoreId();
   }
 });
 </script>
@@ -347,16 +337,6 @@ onMounted(async () => {
       <el-form label-width="120px" class="mgt5" :disabled="!isDraft">
         <el-form-item :label="$t('global.contract.contractName')" required>
           <el-input v-model="form.contractName" maxlength="128" />
-        </el-form-item>
-        <el-form-item v-if="isAdmin" :label="$t('global.contract.storeName')" required>
-          <el-select v-model="form.storeId" filterable style="width: 100%">
-            <el-option
-              v-for="item in storeDict"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
         </el-form-item>
         <el-form-item :label="$t('global.contract.templateName')">
           <el-select

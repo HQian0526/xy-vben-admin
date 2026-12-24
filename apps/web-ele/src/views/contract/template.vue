@@ -19,7 +19,9 @@ import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
 
 import ContractBodyEditor from './ContractBodyEditor.vue';
+import ContractPrintHost from './ContractPrintHost.vue';
 import { CONTRACT_VARS, skeletonByPartyType } from './contractContent';
+import { useContractPrint } from './useContractPrint';
 
 const isLoading = ref(false);
 const total = ref(0);
@@ -33,6 +35,7 @@ const dialogVisible = ref(false);
 const dialogTitle = ref('');
 const saving = ref(false);
 const insertVars = ref<Array<{ key: string; label: string }>>([...CONTRACT_VARS]);
+const { printVisible, printLoading, printData, openTemplatePrint, doPrint } = useContractPrint();
 const form = reactive({
   id: '',
   templateName: '',
@@ -68,11 +71,16 @@ const tableConfig = reactive({
       prop: 'operation',
       label: $t('global.operation'),
       fixed: 'right',
-      width: '160px',
+      width: '230px',
       operations: [
         {
           type: 'primary',
           label: $t('global.btn.edit'),
+          isShow: () => true,
+        },
+        {
+          type: 'primary',
+          label: $t('global.btn.print'),
           isShow: () => true,
         },
         {
@@ -126,6 +134,8 @@ const reset = () => {
 const handleClick = (row: any, label: string) => {
   if (label === $t('global.btn.edit')) {
     openEdit(row);
+  } else if (label === $t('global.btn.print')) {
+    openTemplatePrint(row);
   } else if (label === $t('global.btn.delete')) {
     handleDelete(row);
   }
@@ -323,6 +333,13 @@ onMounted(() => {
         </el-button>
       </template>
     </el-dialog>
+
+    <ContractPrintHost
+      v-model:visible="printVisible"
+      :loading="printLoading"
+      :data="printData"
+      @print="doPrint"
+    />
   </div>
 </template>
 

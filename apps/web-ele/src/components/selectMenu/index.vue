@@ -105,17 +105,18 @@ const confirm = async () => {
         style="width: 100%"
       />
     </div>
-    <!-- 底部按钮 -->
-    <div class="bottom-item">
-      <div class="button">
-        <div class="cancel">
-          <ElButton @click="closeDialog">取消</ElButton>
-        </div>
-        <div class="confirm">
-          <ElButton type="primary" plain @click="confirm">确定</ElButton>
+    <template #footer>
+      <div class="bottom-item">
+        <div class="button">
+          <div class="cancel">
+            <ElButton @click="closeDialog">取消</ElButton>
+          </div>
+          <div class="confirm">
+            <ElButton type="primary" plain @click="confirm">确定</ElButton>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </ElDialog>
 </template>
 
@@ -149,7 +150,7 @@ const confirm = async () => {
 
 .bottom-item {
   width: 100%;
-  margin-top: 20px;
+  margin-top: 0;
 
   .button {
     display: flex;

@@ -15,6 +15,7 @@ import { preferences } from '@vben/preferences';
 
 import dayjs from 'dayjs';
 import enLocale from 'element-plus/es/locale/lang/en';
+import idLocale from 'element-plus/es/locale/lang/id';
 import defaultLocale from 'element-plus/es/locale/lang/zh-cn';
 
 const elementLocale = ref<Language>(defaultLocale);
@@ -57,6 +58,10 @@ async function loadDayjsLocale(lang: SupportedLanguagesType) {
       locale = await import('dayjs/locale/en');
       break;
     }
+    case 'id-ID': {
+      locale = await import('dayjs/locale/id');
+      break;
+    }
     case 'zh-CN': {
       locale = await import('dayjs/locale/zh-cn');
       break;
@@ -81,6 +86,10 @@ async function loadElementLocale(lang: SupportedLanguagesType) {
   switch (lang) {
     case 'en-US': {
       elementLocale.value = enLocale;
+      break;
+    }
+    case 'id-ID': {
+      elementLocale.value = idLocale;
       break;
     }
     case 'zh-CN': {

@@ -4,16 +4,11 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import { Refresh, Search } from '@element-plus/icons-vue';
-import { useUserStore } from '@vben/stores';
 import { ElMessage } from 'element-plus';
 
-import { getMallIncomeFlowApi, getStoreListApi } from '#/api';
+import { getMallIncomeFlowApi } from '#/api';
 import { $t } from '#/locales';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const now = new Date();
 const currentYear = String(now.getFullYear());
@@ -21,7 +16,6 @@ const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart
 
 const isLoading = ref(false);
 const searched = ref(false);
-const storeDict = ref<Array<{ label: string; value: string }>>([]);
 const storeName = ref('');
 const rows = ref<any[]>([]);
 const summary = reactive({
@@ -52,21 +46,13 @@ function formatMoney(value: any) {
   return Number.isFinite(n) ? n.toFixed(2) : '0.00';
 }
 
-function resetSummary() {
-  summary.orderCount = 0;
-  summary.payAmount = '0.00';
-  summary.refundAmount = '0.00';
-  summary.netAmount = '0.00';
-  rows.value = [];
-  storeName.value = '';
-}
-
 function buildParams() {
   const params: Record<string, any> = {
     periodType: query.periodType,
   };
-  if (isAdmin.value) {
-    params.storeId = query.storeId;
+  const storeId = pcStoreId();
+  if (storeId) {
+    params.storeId = storeId;
   }
   if (query.periodType === 'year') {
     params.yearFrom = Number(query.yearFrom);
@@ -81,26 +67,7 @@ function buildParams() {
   return params;
 }
 
-async function loadStores() {
-  if (!isAdmin.value) return;
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1, deleted: 0 });
-    if (res.code === 200) {
-      storeDict.value = (res.data?.list || []).map((item: any) => ({
-        label: item.storeName,
-        value: String(item.storeId),
-      }));
-    }
-  } catch (error) {
-    console.log(error);
-  }
-}
-
 async function search() {
-  if (isAdmin.value && !query.storeId) {
-    ElMessage.warning($t('global.orderFlow.selectStore'));
-    return;
-  }
   isLoading.value = true;
   try {
     const res = await getMallIncomeFlowApi(buildParams());
@@ -129,20 +96,12 @@ function reset() {
   query.yearFrom = String(now.getFullYear() - 4);
   query.yearTo = currentYear;
   query.month = currentMonth;
-  if (isAdmin.value) {
-    query.storeId = '';
-    searched.value = false;
-    resetSummary();
-    return;
-  }
   search();
 }
 
 onMounted(async () => {
-  await loadStores();
-  if (!isAdmin.value) {
-    search();
-  }
+  await ensurePcStoreId();
+  search();
 });
 </script>
 
@@ -150,22 +109,6 @@ onMounted(async () => {
   <div v-loading="isLoading" class="order-flow-page pd5">
     <el-card class="filter-card">
       <el-form :inline="true" class="flow-form" @submit.prevent>
-        <el-form-item v-if="isAdmin" :label="$t('global.orderFlow.storeName')">
-          <el-select
-            v-model="query.storeId"
-            filterable
-            clearable
-            :placeholder="$t('global.orderFlow.selectStore')"
-            style="width: 220px"
-          >
-            <el-option
-              v-for="item in storeDict"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
         <el-form-item :label="$t('global.orderFlow.periodType')">
           <el-radio-group v-model="query.periodType">
             <el-radio-button
@@ -231,7 +174,7 @@ onMounted(async () => {
     </el-card>
 
     <el-empty
-      v-if="isAdmin && !searched"
+      v-if="!searched"
       class="mgt20"
       :description="$t('global.orderFlow.emptyHint')"
     />

@@ -17,6 +17,16 @@ export function useContractPrint() {
   const printLoading = ref(false);
   const printData = ref<Record<string, any> | null>(null);
 
+  const openTemplatePrint = (row: any) => {
+    printLoading.value = false;
+    printData.value = {
+      contractName: row?.templateName || '',
+      contentSnapshot: row?.content || '',
+      blank: true,
+    };
+    printVisible.value = true;
+  };
+
   const openPrint = async (row: any) => {
     printData.value = null;
     printVisible.value = true;
@@ -82,6 +92,7 @@ export function useContractPrint() {
     printLoading,
     printData,
     openPrint,
+    openTemplatePrint,
     doPrint,
   };
 }

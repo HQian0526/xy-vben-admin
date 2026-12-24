@@ -85,7 +85,33 @@ const defaultProps = {
     :props="defaultProps"
     @check="handleCheck"
     @node-click="handleNodeClick"
-  />
+  >
+    <template #default="{ data }">
+      <span class="tree-node">
+        <span class="tree-node-label">{{ data.label }}</span>
+        <el-tag
+          v-if="data.tag"
+          size="small"
+          :type="data.tagType || 'info'"
+        >
+          {{ data.tag }}
+        </el-tag>
+      </span>
+    </template>
+  </el-tree>
 </template>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.tree-node {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+}
+
+.tree-node-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

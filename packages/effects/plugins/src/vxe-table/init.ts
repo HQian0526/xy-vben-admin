@@ -117,7 +117,8 @@ export function setupVbenVxeTable(setupOptions: SetupVxeTable) {
     [() => isDark.value, () => locale.value],
     ([isDarkValue, localeValue]) => {
       VxeUI.setTheme(isDarkValue ? 'dark' : 'light');
-      VxeUI.setI18n(localeValue, localMap[localeValue]);
+      const pack = localMap[localeValue as keyof typeof localMap] ?? enUS;
+      VxeUI.setI18n(localeValue, pack);
       VxeUI.setLanguage(localeValue);
     },
     {

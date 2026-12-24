@@ -1,0 +1,105 @@
+{
+  "formRules": {
+    "required": "Masukkan {0}",
+    "selectRequired": "Pilih {0}",
+    "minLength": "{0} minimal {1} karakter",
+    "maxLength": "{0} maksimal {1} karakter",
+    "length": "{0} harus tepat {1} karakter",
+    "alreadyExists": "{0} `{1}` sudah ada",
+    "startWith": "{0} harus diawali dengan {1}",
+    "invalidURL": "Masukkan tautan yang valid"
+  },
+  "actionTitle": {
+    "edit": "Ubah {0}",
+    "create": "Tambah {0}",
+    "delete": "Hapus {0}",
+    "view": "Lihat {0}"
+  },
+  "actionMessage": {
+    "deleteConfirm": "Hapus {0}?",
+    "deleting": "Menghapus {0} ...",
+    "deleteSuccess": "{0} berhasil dihapus",
+    "operationSuccess": "Berhasil",
+    "operationFailed": "Gagal"
+  },
+  "placeholder": {
+    "input": "Masukkan",
+    "select": "Pilih"
+  },
+  "captcha": {
+    "title": "Selesaikan verifikasi keamanan",
+    "sliderSuccessText": "Verifikasi berhasil",
+    "sliderDefaultText": "Tahan dan geser",
+    "sliderRotateDefaultTip": "Klik gambar untuk menyegarkan",
+    "sliderRotateFailTip": "Verifikasi gagal",
+    "sliderRotateSuccessTip": "Berhasil, waktu {0} detik",
+    "alt": "Mendukung nilai atribut src pada tag img",
+    "refreshAriaLabel": "Segarkan kode verifikasi",
+    "confirmAriaLabel": "Konfirmasi pilihan",
+    "confirm": "Konfirmasi",
+    "pointAriaLabel": "Titik klik",
+    "clickInOrder": "Klik sesuai urutan"
+  },
+  "iconPicker": {
+    "placeholder": "Pilih ikon",
+    "search": "Cari ikon..."
+  },
+  "jsonViewer": {
+    "copy": "Salin",
+    "copied": "Tersalin"
+  },
+  "fallback": {
+    "pageNotFound": "Halaman tidak ditemukan",
+    "pageNotFoundDesc": "Maaf, kami tidak menemukan halaman yang Anda cari.",
+    "forbidden": "Akses ditolak",
+    "forbiddenDesc": "Maaf, Anda tidak memiliki izin untuk mengakses halaman ini.",
+    "internalError": "Terjadi kesalahan",
+    "internalErrorDesc": "Maaf, server mengalami kesalahan.",
+    "offline": "Halaman offline",
+    "offlineError": "Kesalahan jaringan",
+    "offlineErrorDesc": "Tidak dapat terhubung ke internet. Periksa koneksi Anda dan coba lagi.",
+    "comingSoon": "Segera hadir",
+    "http": {
+      "requestTimeout": "Permintaan habis waktu. Coba lagi nanti.",
+      "networkError": "Jaringan bermasalah. Periksa koneksi Anda dan coba lagi.",
+      "badRequest": "Permintaan salah. Periksa masukan Anda dan coba lagi.",
+      "unauthorized": "Sesi login telah berakhir. Masuk kembali untuk melanjutkan.",
+      "forbidden": "Akses ditolak. Anda tidak memiliki izin untuk sumber daya ini.",
+      "notFound": "Tidak ditemukan. Sumber daya yang diminta tidak ada.",
+      "internalServerError": "Kesalahan server. Coba lagi nanti."
+    }
+  },
+  "widgets": {
+    "document": "Dokumentasi",
+    "qa": "Bantuan",
+    "setting": "Pengaturan",
+    "logoutTip": "Keluar dari akun?",
+    "viewAll": "Lihat semua pesan",
+    "notifications": "Notifikasi",
+    "markAllAsRead": "Tandai semua sudah dibaca",
+    "clearNotifications": "Kosongkan",
+    "checkUpdatesTitle": "Versi baru tersedia",
+    "checkUpdatesDescription": "Klik segarkan untuk mendapatkan versi terbaru",
+    "search": {
+      "title": "Cari",
+      "searchNavigate": "Cari menu navigasi",
+      "select": "Pilih",
+      "navigate": "Navigasi",
+      "close": "Tutup",
+      "noResults": "Tidak ada hasil",
+      "noRecent": "Tidak ada riwayat pencarian",
+      "recent": "Riwayat pencarian"
+    },
+    "lockScreen": {
+      "title": "Kunci layar",
+      "screenButton": "Kunci",
+      "password": "Kata sandi",
+      "placeholder": "Masukkan kata sandi kunci layar",
+      "unlock": "Klik untuk membuka",
+      "errorPasswordTip": "Kata sandi salah, coba lagi",
+      "backToLogin": "Kembali ke masuk",
+      "entry": "Masuk ke sistem"
+    },
+    "changePassword": "Ubah kata sandi"
+  }
+}

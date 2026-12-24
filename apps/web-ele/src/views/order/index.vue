@@ -4,29 +4,26 @@
 <script lang="ts" setup>
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 
-import { useUserStore } from '@vben/stores';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
 
 import {
   getMallOrderDetailApi,
   getMallOrderListApi,
-  getStoreListApi,
   refundMallOrderApi,
+  getMallOrderPrintDataApi,
   reprintMallOrderApi,
 } from '#/api';
+import CellClamp from '#/components/table/CellClamp.vue';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
+import { openOrderPrint } from './printOrder';
 import {
   registerOrderPageRefresh,
   unregisterOrderPageRefresh,
 } from '#/layouts/use-order-alert';
 import { $t } from '#/locales';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 import { resolveFileUrl } from '#/utils';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
 
 const isLoading = ref(false);
 //* *************table相关变量**************
@@ -36,7 +33,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({}); // 缓存查询条件，供分页复用
-const storeDict = reactive<Array<{ label: string; value: any }>>([]); // 所属商户下拉
 
 const payStatusMap: Record<number, string> = {
   0: $t('global.order.pendingPay'),
@@ -46,6 +42,40 @@ const payStatusMap: Record<number, string> = {
   4: $t('global.order.partialRefund'),
   5: $t('global.order.fullRefund'),
 };
+
+function isRedeemOrder(row: any) {
+  if (String(row?.discountDesc || '') === '兑奖兑换') {
+    return true;
+  }
+  if (String(row?.remark || '').startsWith('兑奖')) {
+    return true;
+  }
+  return (row?.items || []).some((item: any) => item?.redeemItemId);
+}
+
+function payStatusText(row: any) {
+  if (isRedeemOrder(row) && Number(row?.payStatus) === 1) {
+    return $t('global.order.payRedeemed');
+  }
+  return payStatusMap[Number(row?.payStatus)] ?? row?.payStatus;
+}
+
+function payStatusTagType(row: any) {
+  if (isRedeemOrder(row) && Number(row?.payStatus) === 1) {
+    return 'warning';
+  }
+  const status = Number(row?.payStatus);
+  if (status === 1) {
+    return 'success';
+  }
+  if (status === 0 || status === 3 || status === 4) {
+    return 'warning';
+  }
+  if (status === 2 || status === 5) {
+    return 'info';
+  }
+  return 'info';
+}
 
 // 表格配置
 const tableConfig = reactive({
@@ -79,11 +109,11 @@ const tableConfig = reactive({
     },
     {
       prop: 'payStatus',
+      type: 'tag',
       label: $t('global.order.payStatus'),
       width: '110px',
-      filter: (value: any) => {
-        return payStatusMap[Number(value)] ?? value;
-      },
+      tagType: (row: any) => payStatusTagType(row),
+      filter: (_value: any, row: any) => payStatusText(row),
     },
     {
       prop: 'paidTime',
@@ -123,7 +153,7 @@ const tableConfig = reactive({
         },
         {
           type: 'success',
-          label: $t('global.btn.reprint'),
+          label: $t('global.btn.printOrder'),
           isShow: (item: any) =>
             Number(item.payStatus) === 1 ||
             Number(item.payStatus) === 3 ||
@@ -179,6 +209,7 @@ const refundForm = reactive({
   fullRefund: true,
   refundAmount: undefined as number | undefined,
   reason: '',
+  restoreStock: false,
 });
 
 const remainRefundAmount = computed(() => {
@@ -229,7 +260,7 @@ const handleClick = (row: any, label: string) => {
       handleViewProducts(row);
       break;
     }
-    case $t('global.btn.reprint'): {
+    case $t('global.btn.printOrder'): {
       handleReprint(row);
       break;
     }
@@ -255,39 +286,17 @@ const handleSizeChange = (pageSize: number) => {
   getOrderList();
 };
 
-// 获取商户下拉（仅管理员）
-const getStoreList = async () => {
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1 });
-    if (res.code === 200) {
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...(res.data.list || []).map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-        })),
-      );
-    } else {
-      ElMessage({
-        type: 'error',
-        message: $t('global.message.error'),
-      });
-    }
-  } catch (error) {
-    console.log(error);
-  }
-};
-
 // 获取订单列表
 const getOrderList = async () => {
-  const obj = {
+  const obj: Record<string, any> = {
     ...searchParams.value,
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
-  // 非管理员不传 storeId，由后端按身份限制本店/本人
-  if (!isAdmin.value) {
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.storeId = storeId;
+  } else {
     delete obj.storeId;
   }
   try {
@@ -358,6 +367,7 @@ const handleOpenRefund = (row: any) => {
   refundForm.fullRefund = true;
   refundForm.refundAmount = remainRefundAmount.value;
   refundForm.reason = '';
+  refundForm.restoreStock = false;
   refundVisible.value = true;
 };
 
@@ -367,20 +377,23 @@ const handleReprint = async (row: any) => {
     return;
   }
   try {
-    await ElMessageBox.confirm(
-      $t('global.order.confirmReprint'),
-      $t('global.tip'),
-      { type: 'warning' },
-    );
-  } catch {
-    return;
-  }
-  try {
-    const res = await reprintMallOrderApi(orderNo);
-    if (res.code === 200) {
-      ElMessage.success(res.data || $t('global.message.success'));
-    } else {
+    const res = await getMallOrderPrintDataApi(orderNo);
+    if (res.code !== 200) {
       ElMessage.error(res.msg || $t('global.message.error'));
+      return;
+    }
+    if (res.data?.cloudPrinterBound) {
+      const printed = await reprintMallOrderApi(orderNo);
+      if (printed.code === 200) {
+        ElMessage.success(printed.data || $t('global.message.success'));
+      } else {
+        ElMessage.error(printed.msg || $t('global.message.error'));
+      }
+      return;
+    }
+    const opened = openOrderPrint(res.data || {});
+    if (!opened) {
+      ElMessage.error($t('global.order.printBlocked'));
     }
   } catch (error) {
     console.log(error);
@@ -393,6 +406,7 @@ const closeRefundDialog = () => {
   refundForm.fullRefund = true;
   refundForm.refundAmount = undefined;
   refundForm.reason = '';
+  refundForm.restoreStock = false;
 };
 
 // 确认退款
@@ -425,6 +439,7 @@ const confirmRefund = async () => {
       orderNo,
       fullRefund: refundForm.fullRefund,
       reason: refundForm.reason || undefined,
+      restoreStock: refundForm.fullRefund ? true : refundForm.restoreStock,
     };
     if (!refundForm.fullRefund) {
       payload.refundAmount = Number(refundForm.refundAmount);
@@ -456,18 +471,7 @@ const refreshOrderPageOnAlert = () => {
 };
 
 onMounted(async () => {
-  // 仅管理员展示「所属商户」筛选
-  if (isAdmin.value) {
-    formConfig.list.unshift({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.order.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.order.storeName')}`,
-      options: storeDict,
-    });
-    await getStoreList();
-  }
+  await ensurePcStoreId();
   getOrderList();
   registerOrderPageRefresh(refreshOrderPageOnAlert);
 });
@@ -530,8 +534,8 @@ onUnmounted(() => {
           <template #default="{ row }">
             <el-image
               v-if="row.productImg"
-              :src="resolveFileUrl(row.productImg)"
-              :preview-src-list="[resolveFileUrl(row.productImg)]"
+              :src="resolveFileUrl(String(row.productImg).split(',')[0].trim())"
+              :preview-src-list="String(row.productImg).split(',').map((item) => resolveFileUrl(item.trim())).filter(Boolean)"
               fit="cover"
               style="width: 50px; height: 50px"
             />
@@ -542,7 +546,11 @@ onUnmounted(() => {
           prop="productName"
           :label="$t('global.order.productName')"
           min-width="160"
-        />
+        >
+          <template #default="{ row }">
+            <CellClamp :text="row.productName" />
+          </template>
+        </el-table-column>
         <el-table-column
           prop="price"
           :label="$t('global.order.price')"
@@ -601,6 +609,20 @@ onUnmounted(() => {
             controls-position="right"
             style="width: 200px"
           />
+        </el-form-item>
+        <el-form-item v-if="!refundForm.fullRefund" label="退货回库">
+          <el-checkbox v-model="refundForm.restoreStock">
+            商品已退回，按本单数量回库
+          </el-checkbox>
+        </el-form-item>
+        <el-form-item v-else label="退货回库">
+          <span>全额退款会按本单数量回库</span>
+        </el-form-item>
+        <el-form-item
+          v-if="Number(currentOrder.stockRestored) === 1"
+          label="回库状态"
+        >
+          <span>该订单库存已经回过，本次不会重复回库</span>
         </el-form-item>
         <el-form-item :label="$t('global.order.refundReason')">
           <el-input

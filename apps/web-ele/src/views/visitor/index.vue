@@ -2,20 +2,15 @@
 <!-- eslint-disable unicorn/prefer-spread -->
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { ElMessage } from 'element-plus';
 
-import { getStoreListApi, getVisitorListApi } from '#/api';
+import { getVisitorListApi } from '#/api';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const isLoading = ref(false);
 const total = ref(0);
@@ -24,7 +19,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 
 const tableConfig = reactive({
   list: [
@@ -95,10 +89,11 @@ function buildQuery() {
     obj.createdTimeEnd = `${day} 23:59:59`;
     delete obj.createdTime;
   }
-  if (!isAdmin.value) {
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.storeId = storeId;
+  } else {
     delete obj.storeId;
-  } else if (obj.storeId != null && obj.storeId !== '') {
-    obj.storeId = String(obj.storeId);
   }
   return obj;
 }
@@ -149,37 +144,8 @@ const getVisitorList = async () => {
   }
 };
 
-const getStoreList = async () => {
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1 });
-    if (res.code === 200) {
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...(res.data.list || []).map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-          keepValue: true,
-        })),
-      );
-    }
-  } catch (error) {
-    console.log(error);
-  }
-};
-
 onMounted(async () => {
-  if (isAdmin.value) {
-    formConfig.list.splice(2, 0, {
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.visitor.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.visitor.storeName')}`,
-      options: storeDict,
-    });
-    await getStoreList();
-  }
+  await ensurePcStoreId();
   getVisitorList();
 });
 </script>

@@ -1,4 +1,4 @@
-export type Locale = 'en-US' | 'zh-CN';
+export type Locale = 'en-US' | 'id-ID' | 'zh-CN';
 
 export const messages: Record<Locale, Record<string, string>> = {
   'en-US': {
@@ -9,6 +9,15 @@ export const messages: Record<Locale, Record<string, string>> = {
     prompt: 'Prompt',
     reset: 'Reset',
     submit: 'Submit',
+  },
+  'id-ID': {
+    cancel: 'Batal',
+    collapse: 'Ciutkan',
+    confirm: 'Konfirmasi',
+    expand: 'Perluas',
+    prompt: 'Pemberitahuan',
+    reset: 'Atur ulang',
+    submit: 'Kirim',
   },
   'zh-CN': {
     cancel: '取消',

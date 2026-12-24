@@ -2,20 +2,15 @@
 <!-- eslint-disable unicorn/prefer-spread -->
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { ElMessage } from 'element-plus';
 
-import { getStoreListApi, getStoreVerifyLogApi } from '#/api';
+import { getStoreVerifyLogApi } from '#/api';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const isLoading = ref(false);
 const total = ref(0);
@@ -24,7 +19,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
-const storeDict = reactive<Array<{ label: string; value: any }>>([]);
 const operatorTypeDict = [
   { label: $t('global.verifyLog.merchant'), value: 1 },
   { label: $t('global.verifyLog.staff'), value: 2 },
@@ -129,10 +123,11 @@ function buildQuery() {
     obj.createdTimeEnd = `${String(day).slice(0, 10)} 23:59:59`;
     delete obj.createdTime;
   }
-  if (!isAdmin.value) {
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.storeId = storeId;
+  } else {
     delete obj.storeId;
-  } else if (obj.storeId != null && obj.storeId !== '') {
-    obj.storeId = String(obj.storeId);
   }
   return obj;
 }
@@ -183,37 +178,8 @@ const getVerifyLogList = async () => {
   }
 };
 
-const getStoreList = async () => {
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1, deleted: 0 });
-    if (res.code === 200) {
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...(res.data.list || []).map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-          keepValue: true,
-        })),
-      );
-    }
-  } catch (error) {
-    console.log(error);
-  }
-};
-
 onMounted(async () => {
-  if (isAdmin.value) {
-    formConfig.list.unshift({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.verifyLog.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.verifyLog.storeName')}`,
-      options: storeDict,
-    });
-    await getStoreList();
-  }
+  await ensurePcStoreId();
   getVerifyLogList();
 });
 </script>

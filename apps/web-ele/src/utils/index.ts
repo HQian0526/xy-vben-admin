@@ -57,6 +57,63 @@ export function toRelativeFilePath(input: any) {
   return raw.replace(/^https?:\/\/[^/]+\/?/, '');
 }
 
+const DATE_TIME_TEXT =
+  /^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+function formatShanghai(date: Date, withTime: boolean) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const pick = (type: string) =>
+    parts.find((item) => item.type === type)?.value || '';
+  const day = `${pick('year')}-${pick('month')}-${pick('day')}`;
+  if (!withTime) {
+    return day;
+  }
+  const hour = pick('hour') === '24' ? '00' : pick('hour');
+  return `${day} ${hour}:${pick('minute')}:${pick('second')}`;
+}
+
+/** 把接口时间转成 yyyy-MM-dd 或 yyyy-MM-dd HH:mm:ss */
+export function formatDateTime(value: unknown, withTime = true) {
+  if (value == null || value === '') {
+    return '';
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? '' : formatShanghai(value, withTime);
+  }
+  const text = String(value).trim();
+  if (!text || text === '--') {
+    return text;
+  }
+  const matched = text.match(DATE_TIME_TEXT);
+  if (matched && !text.includes('T') && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(text)) {
+    if (!matched[2]) {
+      return matched[1];
+    }
+    return withTime ? `${matched[1]} ${matched[2]}` : matched[1];
+  }
+  const date = new Date(text.includes('T') ? text : text.replace(/-/g, '/'));
+  if (Number.isNaN(date.getTime())) {
+    return text;
+  }
+  return formatShanghai(date, withTime);
+}
+
+export function looksLikeDateTime(value: unknown) {
+  if (value == null || value === '') {
+    return false;
+  }
+  return DATE_TIME_TEXT.test(String(value).trim());
+}
+
 /** 商家当前经营门店：上次切换的店，否则名下第一家 */
 export function currentMerchantStoreId(userInfo?: null | Record<string, any>) {
   if (!userInfo) {
@@ -76,4 +133,9 @@ export function currentMerchantStoreId(userInfo?: null | Record<string, any>) {
     }
   }
   return '';
+}
+
+/** PC 当前全局店铺：管理员和商家都读上次切换的店 */
+export function currentPcStoreId(userInfo?: null | Record<string, any>) {
+  return currentMerchantStoreId(userInfo);
 }

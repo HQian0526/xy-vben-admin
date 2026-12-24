@@ -1,29 +1,25 @@
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 
-import { useAccessStore, useUserStore } from '@vben/stores';
+import { useAccessStore } from '@vben/stores';
 import { ElMessage } from 'element-plus';
 import type { UploadProps } from 'element-plus';
 
 import { getStoreListApi, updateStoreIntroApi } from '#/api';
 import { $t } from '#/locales';
-import { currentMerchantStoreId, resolveFileUrl, toRelativeFilePath } from '#/utils';
+import { ensurePcStoreId, pcStoreId } from '#/store';
+import { resolveFileUrl, toRelativeFilePath } from '#/utils';
 
 import StoreLocationPicker from './StoreLocationPicker.vue';
 
 const PHONE_REG = /^[0-9+\-]{5,20}$/;
 
-const userStore = useUserStore();
 const accessStore = useAccessStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
 
 const loading = ref(false);
 const saving = ref(false);
 const loaded = ref(false);
-const storeDict = reactive<Array<{ label: string; value: string }>>([]);
 const avatarList = ref<any[]>([]);
 
 const form = reactive({
@@ -117,20 +113,6 @@ function applyStore(store: any) {
   loaded.value = true;
 }
 
-const loadStores = async () => {
-  const res = await getStoreListApi({ pageNum: 1, pageSize: 9999, deleted: 0 });
-  if (res.code === 200) {
-    storeDict.splice(
-      0,
-      storeDict.length,
-      ...(res.data?.list || []).map((item: any) => ({
-        label: item.storeName,
-        value: String(item.storeId),
-      })),
-    );
-  }
-};
-
 const loadStore = async (params: Record<string, any>) => {
   loading.value = true;
   try {
@@ -192,7 +174,7 @@ const handleSave = async () => {
       showOtherBusiness: form.showOtherBusiness,
       showLocation: form.showLocation,
     };
-    if (isAdmin.value) {
+    if (form.storeId) {
       payload.storeId = form.storeId;
     }
     const res = await updateStoreIntroApi(payload);
@@ -244,36 +226,15 @@ const handleRemoveImg = () => {
   avatarList.value = [];
 };
 
-watch(
-  () => form.storeId,
-  (value, oldValue) => {
-    if (!isAdmin.value || value === oldValue) {
-      return;
-    }
-    if (!value) {
-      resetForm();
-      return;
-    }
-    loadStore({ storeId: value });
-  },
-);
-
 onMounted(async () => {
-  if (isAdmin.value) {
-    await loadStores();
-    return;
-  }
-  const storeId = currentMerchantStoreId(userStore.userInfo);
+  await ensurePcStoreId();
+  const storeId = pcStoreId();
   if (storeId) {
+    form.storeId = storeId;
     await loadStore({ storeId });
     return;
   }
-  const userId = userStore.userInfo?.id;
-  if (!userId) {
-    ElMessage.error($t('global.storeIntro.noStore'));
-    return;
-  }
-  await loadStore({ userId });
+  ElMessage.error($t('global.storeIntro.noStore'));
 });
 </script>
 
@@ -287,29 +248,6 @@ onMounted(async () => {
         class="mb16"
       />
       <el-form label-width="108px" class="intro-form" @submit.prevent>
-        <el-form-item
-          v-if="isAdmin"
-          :label="$t('global.storeIntro.storeName')"
-          required
-        >
-          <el-select
-            v-model="form.storeId"
-            filterable
-            clearable
-            class="w-full"
-            :placeholder="
-              $t('global.pleaseSelect') + $t('global.storeIntro.storeName')
-            "
-          >
-            <el-option
-              v-for="item in storeDict"
-              :key="item.value"
-              :label="item.label"
-              :value="item.value"
-            />
-          </el-select>
-        </el-form-item>
-
         <template v-if="loaded">
           <el-form-item :label="$t('global.storeIntro.avatar')">
             <el-upload

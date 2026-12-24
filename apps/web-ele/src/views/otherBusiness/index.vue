@@ -2,9 +2,8 @@
 <!-- eslint-disable unicorn/prefer-spread -->
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 
-import { useUserStore } from '@vben/stores';
 import { Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
@@ -13,17 +12,12 @@ import {
   deleteOtherBusinessApi,
   editOtherBusinessApi,
   getOtherBusinessListApi,
-  getStoreListApi,
 } from '#/api';
 import Edit from '#/components/edit/index.vue';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
-
-const userStore = useUserStore();
-const isAdmin = computed(
-  () => Number(userStore.userInfo?.identityType) === 3,
-);
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 const isLoading = ref(false);
 //* *************table相关变量**************
@@ -33,7 +27,6 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({}); // 缓存查询条件，供分页复用
-const storeDict = reactive<Array<{ label: string; value: any }>>([]); // 商户下拉
 // 表格配置
 const tableConfig = reactive({
   list: [
@@ -218,7 +211,12 @@ const confirmDialog = async (title: string, data: any) => {
     // 新增时由后端雪花生成 id / storeId，避免空串导致反序列化失败
     if (title === $t('global.btn.add')) {
       delete payload.id;
-      delete payload.storeId;
+      const storeId = pcStoreId();
+      if (storeId) {
+        payload.storeId = storeId;
+      } else {
+        delete payload.storeId;
+      }
     }
     const res =
       title === $t('global.btn.add')
@@ -278,13 +276,15 @@ const handleDelete = (row: any) => {
 
 // 获取其他业务列表
 const getOtherBusinessList = async () => {
-  const obj = {
+  const obj: Record<string, any> = {
     ...searchParams.value,
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
-  // 非管理员不传 storeId，由后端按身份限制本店
-  if (!isAdmin.value) {
+  const storeId = pcStoreId();
+  if (storeId) {
+    obj.storeId = storeId;
+  } else {
     delete obj.storeId;
   }
   try {
@@ -309,43 +309,8 @@ const getOtherBusinessList = async () => {
   }
 };
 
-// 获取商户列表（仅管理员）
-const getStoreList = async () => {
-  try {
-    const res = await getStoreListApi({ pageSize: 9999, pageNum: 1 });
-    if (res.code === 200) {
-      storeDict.splice(
-        0,
-        storeDict.length,
-        ...(res.data.list || []).map((item: any) => ({
-          label: item.storeName,
-          value: String(item.storeId),
-        })),
-      );
-    } else {
-      ElMessage({
-        type: 'error',
-        message: $t('global.message.error'),
-      });
-    }
-  } catch (error) {
-    console.log(error);
-  }
-};
-
 onMounted(async () => {
-  // 仅管理员展示「所属商户」筛选
-  if (isAdmin.value) {
-    formConfig.list.push({
-      type: 'select',
-      prop: 'storeId',
-      label: $t('global.otherBusiness.storeName'),
-      value: '',
-      placeholder: `${$t('global.pleaseSelect')}${$t('global.otherBusiness.storeName')}`,
-      options: storeDict,
-    });
-    await getStoreList();
-  }
+  await ensurePcStoreId();
   getOtherBusinessList();
 });
 </script>

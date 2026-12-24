@@ -10,7 +10,7 @@ import { getStoreListApi } from '#/api';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
-import { currentMerchantStoreId } from '#/utils';
+import { ensurePcStoreId, pcStoreId } from '#/store';
 
 import {
   formatBusinessHoursText,
@@ -115,7 +115,7 @@ function mapStoreRow(item: any) {
 }
 
 const getMerchantStore = async () => {
-  const storeId = currentMerchantStoreId(userStore.userInfo);
+  const storeId = pcStoreId();
   const userId = userStore.userInfo?.id;
   if (!storeId && !userId) {
     ElMessage.error($t('global.businessTime.noStore'));
@@ -148,8 +148,10 @@ const getMerchantStore = async () => {
 const getAdminStoreList = async () => {
   try {
     isLoading.value = true;
+    const storeId = pcStoreId();
     const res = await getStoreListApi({
       ...searchParams.value,
+      ...(storeId ? { storeId } : {}),
       deleted: 0,
       pageNum: pageInfo.pageNum,
       pageSize: pageInfo.pageSize,
@@ -214,7 +216,8 @@ const handlePanelUpdated = async () => {
   }
 };
 
-onMounted(() => {
+onMounted(async () => {
+  await ensurePcStoreId();
   if (isAdmin.value) {
     getAdminStoreList();
   } else {
