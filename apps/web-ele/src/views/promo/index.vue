@@ -39,10 +39,10 @@ function statusLabel(row: any) {
 
 const tableConfig = reactive({
   list: [
-    {
-      prop: 'storeName',
-      label: $t('global.promo.storeName'),
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.promo.storeName'),
+    // },
     {
       prop: 'name',
       label: $t('global.promo.name'),

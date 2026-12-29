@@ -92,8 +92,8 @@ const form = reactive({
 
 const tableConfig = reactive({
   list: [
-    { prop: 'purchaseNo', label: '采购单号', minWidth: '180px' },
-    { prop: 'storeName', label: '店铺', minWidth: '140px' },
+    { prop: 'purchaseNo', label: '采购单号', minWidth: '200px' },
+    // { prop: 'storeName', label: '店铺', minWidth: '140px' },
     { prop: 'supplierName', label: '供应商', minWidth: '120px' },
     {
       prop: 'status',

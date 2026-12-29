@@ -30,10 +30,10 @@ const searchParams = ref<Record<string, any>>({}); // 缓存查询条件，供�
 // 表格配置
 const tableConfig = reactive({
   list: [
-    {
-      prop: 'storeName',
-      label: $t('global.otherBusiness.storeName'),
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.otherBusiness.storeName'),
+    // },
     {
       prop: 'businessName',
       label: $t('global.otherBusiness.businessName'),

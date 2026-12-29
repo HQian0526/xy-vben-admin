@@ -16,6 +16,7 @@ import {
 import { formatDateTime, looksLikeDateTime, resolveFileUrl } from '#/utils';
 
 import CellClamp from './CellClamp.vue';
+import { resolveCellMode, resolveMinWidth } from './columnLayout';
 
 const props = defineProps({
   tableConfig: {
@@ -40,6 +41,10 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  // 列表页无分页时也要占满卡片并内部滚动；弹窗里的小表保持随内容增高
+  fill: {
+    default: undefined,
+  },
 });
 
 const emit = defineEmits<{
@@ -55,6 +60,10 @@ const page = reactive({
   currentPage: 1,
   pageSize: 10,
 });
+
+const shouldFill = computed(
+  () => props.fill ?? props.pagination !== false,
+);
 
 // ElPagination 要求 total 必须是 number，否则会直接不渲染
 const paginationTotal = computed(() => {
@@ -80,6 +89,11 @@ const isTimeProp = (prop?: string) => {
   const name = String(prop || '');
   return name === 'time' || /(?:Time|Date)$/.test(name);
 };
+
+const cellModeOf = (item: Record<string, any>) => resolveCellMode(item);
+
+const minWidthOf = (item: Record<string, any>) =>
+  resolveMinWidth(item, cellModeOf(item));
 
 const formatCellText = (item: Record<string, any>, row: Record<string, any>) => {
   const raw = item.filter
@@ -159,14 +173,14 @@ const handleSizeChange = (pageSize: number) => {
 <template>
   <div
     class="table-container"
-    :class="{ 'is-fill': props.pagination !== false, 'is-tree': props.isTree }"
+    :class="{ 'is-fill': shouldFill, 'is-tree': props.isTree }"
   >
     <div class="table-body">
       <ElTable
         :data="props.list"
         :stripe="props.stripe ? props.stripe : false"
         :row-key="props.isTree ? 'id' : undefined"
-        :height="props.pagination !== false ? '100%' : undefined"
+        :height="shouldFill ? '100%' : undefined"
         style="width: 100%"
       >
       <template
@@ -185,8 +199,10 @@ const handleSizeChange = (pageSize: number) => {
           v-else-if="item.type === 'tag'"
           :prop="item.prop"
           :label="item.label"
-          :width="item.width ? item.width : 'auto'"
+          :width="item.width"
+          :min-width="minWidthOf(item)"
           :sortable="item.sortable ? item.sortable : false"
+          class-name="cell-mode-nowrap"
         >
           <template #default="scope">
             <ElTag
@@ -204,12 +220,13 @@ const handleSizeChange = (pageSize: number) => {
           v-else-if="item.filter"
           :prop="item.prop"
           :label="item.label"
-          :width="item.width ? item.width : 'auto'"
-          :min-width="item.minWidth"
+          :width="item.width"
+          :min-width="minWidthOf(item)"
           :sortable="item.sortable ? item.sortable : false"
+          :class-name="`cell-mode-${cellModeOf(item)}`"
         >
           <template #default="scope">
-            <CellClamp :text="formatCellText(item, scope.row)" />
+            <CellClamp :text="formatCellText(item, scope.row)" :mode="cellModeOf(item)" />
           </template>
         </ElTableColumn>
         <!-- 表格内input框编辑列 -->
@@ -217,7 +234,8 @@ const handleSizeChange = (pageSize: number) => {
           v-else-if="item.type && item.type === 'input'"
           :prop="item.prop"
           :label="item.label"
-          :width="item.width ? item.width : 'auto'"
+          :width="item.width"
+          :min-width="minWidthOf(item)"
           :sortable="item.sortable ? item.sortable : false"
         >
           <template #default="scope">
@@ -232,7 +250,8 @@ const handleSizeChange = (pageSize: number) => {
           v-else-if="item.type && item.type === 'select'"
           :prop="item.prop"
           :label="item.label"
-          :width="item.width ? item.width : 'auto'"
+          :width="item.width"
+          :min-width="minWidthOf(item)"
           :sortable="item.sortable ? item.sortable : false"
         >
           <template #default="scope">
@@ -255,7 +274,8 @@ const handleSizeChange = (pageSize: number) => {
           v-else-if="item.type && item.type === 'number'"
           :prop="item.prop"
           :label="item.label"
-          :width="item.width ? item.width : 'auto'"
+          :width="item.width"
+          :min-width="minWidthOf(item)"
           :sortable="item.sortable ? item.sortable : false"
         >
           <template #default="scope">
@@ -271,7 +291,7 @@ const handleSizeChange = (pageSize: number) => {
           v-else-if="item.type && item.type === 'image'"
           :prop="item.prop"
           :label="item.label"
-          :width="item.width ? item.width : '100px'"
+          :width="item.width || '100px'"
           :sortable="item.sortable ? item.sortable : false"
           align="center"
         >
@@ -290,10 +310,10 @@ const handleSizeChange = (pageSize: number) => {
         <!-- 操作列 -->
         <ElTableColumn
           v-else-if="item.prop === 'operation'"
-          fixed="right"
+          :fixed="item.fixed || 'right'"
           :label="item.label"
-          :width="operationColumnWidth(item)"
-          :min-width="operationColumnWidth(item)"
+          :width="item.width || operationColumnWidth(item)"
+          :min-width="item.minWidth || operationColumnWidth(item)"
           :sortable="item.sortable ? item.sortable : false"
         >
           <template #default="scope">
@@ -318,12 +338,13 @@ const handleSizeChange = (pageSize: number) => {
           v-else
           :prop="item.prop"
           :label="item.label"
-          :width="item.width ? item.width : 'auto'"
-          :min-width="item.minWidth"
+          :width="item.width"
+          :min-width="minWidthOf(item)"
           :sortable="item.sortable ? item.sortable : false"
+          :class-name="`cell-mode-${cellModeOf(item)}`"
         >
           <template #default="scope">
-            <CellClamp :text="formatCellText(item, scope.row)" />
+            <CellClamp :text="formatCellText(item, scope.row)" :mode="cellModeOf(item)" />
           </template>
         </ElTableColumn>
       </template>
@@ -410,5 +431,15 @@ const handleSizeChange = (pageSize: number) => {
   flex: 1;
   width: auto;
   min-width: 0;
+}
+
+.table-container :deep(.cell-mode-nowrap .cell),
+.table-container :deep(.cell-mode-full .cell) {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.table-container :deep(.cell-mode-nowrap .cell) {
+  white-space: nowrap;
 }
 </style>

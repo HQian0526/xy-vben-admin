@@ -363,6 +363,7 @@ onMounted(() => {
       <Table
         :is-tree="true"
         :pagination="false"
+        :fill="true"
         :table-config="tableConfig"
         :list="list"
         @handle-click="handleClick"
@@ -383,11 +384,6 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.table-box {
-  height: calc(100vh - 180px);
-  overflow-y: auto;
-}
-
 .button-group {
   display: inline-flex;
   margin-left: 10px;

@@ -35,11 +35,11 @@ const tableConfig = reactive({
       label: $t('global.visitor.remark'),
       filter: (value: any) => value || '—',
     },
-    {
-      prop: 'storeName',
-      label: $t('global.visitor.storeName'),
-      filter: (value: any) => value || '—',
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.visitor.storeName'),
+    //   filter: (value: any) => value || '—',
+    // },
     {
       prop: 'createdTime',
       label: $t('global.createdTime'),

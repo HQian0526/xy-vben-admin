@@ -31,6 +31,8 @@ const tableConfig = reactive({
     {
       prop: 'storeId',
       label: $t('global.store.storeCode'),
+      width: '200px',
+      cellMode: 'nowrap',
     },
     {
       prop: 'storeName',
@@ -47,10 +49,14 @@ const tableConfig = reactive({
     {
       prop: 'identityPhone',
       label: $t('global.store.storePhone'),
+      width: '128px',
+      cellMode: 'nowrap',
     },
     {
       prop: 'createdTime',
       label: $t('global.createdTime'),
+      width: '120px',
+      cellMode: 'nowrap',
       filter: (value: any) => {
         return value ? value.slice(0, 10) : '';
       },
@@ -58,6 +64,8 @@ const tableConfig = reactive({
     {
       prop: 'storeTime',
       label: $t('global.store.expirationTime'),
+      width: '120px',
+      cellMode: 'nowrap',
       filter: (value: any) => {
         return value ? value.slice(0, 10) : '';
       },

@@ -3,7 +3,7 @@
 <!-- eslint-disable no-console -->
 <!-- 商品列表页：左侧分类树 + 右侧模糊查询与列表 -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 
 import { Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -17,6 +17,7 @@ import {
   getStoreListApi,
   getUnlistedWarehouseGoodsApi,
   getWarehouseGoodsApi,
+  batchShelfWarehouseGoodsApi,
 } from '#/api';
 import Edit from '#/components/edit/index.vue';
 import Filter from '#/components/filter/index.vue';
@@ -109,6 +110,19 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({}); // 缓存查询条件，供分页复用
+const shelfVisible = ref(false);
+const shelfSaving = ref(false);
+const shelfLoading = ref(false);
+const shelfKeyword = ref('');
+const shelfRows = ref<any[]>([]);
+const shelfTableRef = ref();
+const shelfPage = reactive({
+  pageNum: 1,
+  pageSize: 10,
+  total: 0,
+});
+const shelfSelectedMap = reactive<Record<string, any>>({});
+let shelfRestoring = false;
 // 表格配置
 const tableConfig = reactive({
   list: [
@@ -130,6 +144,13 @@ const tableConfig = reactive({
     {
       prop: 'price',
       label: $t('global.product.price'),
+    },
+    {
+      prop: 'limitQty',
+      label: '限购',
+      width: '110px',
+      cellMode: 'nowrap',
+      filter: (_value: any, row: any) => formatLimitText(row),
     },
     {
       prop: 'memberPrice',
@@ -176,12 +197,11 @@ const tableConfig = reactive({
       prop: 'operation',
       label: $t('global.operation'),
       fixed: 'right',
-      width: '240px',
       operations: [
         {
           type: 'primary',
           label: $t('global.btn.edit'),
-          isShow: () => true,
+          isShow: () => !usesWarehouse.value,
         },
         {
           type: 'warning',
@@ -191,7 +211,7 @@ const tableConfig = reactive({
         {
           type: 'danger',
           label: $t('global.btn.delete'),
-          isShow: () => !showStockField.value,
+          isShow: () => !showStockField.value && !usesWarehouse.value,
         },
       ],
     },
@@ -254,6 +274,22 @@ const editConfigBase = [
     type: 'input',
     span: 24,
     placeholder: '选填，如 1*15',
+  },
+  {
+    label: '小单位限购',
+    name: 'limitSmall',
+    type: 'number',
+    span: 24,
+    min: 0,
+    placeholder: '0或不填表示不限，按瓶等小单位',
+  },
+  {
+    label: '大单位限购',
+    name: 'limitPack',
+    type: 'number',
+    span: 24,
+    min: 0,
+    placeholder: '0或不填表示不限，按件等大单位',
   },
   {
     label: $t('global.product.price'),
@@ -334,6 +370,14 @@ const editConfig = computed(() =>
       // 未开启「是否接入支付功能」→ 不显示价格、会员价
       if (item.name === 'price' || item.name === 'memberPrice') {
         return showPayFields.value;
+      }
+      const mode = Number(formInfo.value?.sellMode);
+      const packQty = Number(formInfo.value?.packQty || 0);
+      if (item.name === 'limitSmall') {
+        return mode !== 2;
+      }
+      if (item.name === 'limitPack') {
+        return mode !== 1 && packQty > 1;
       }
       return true;
     })
@@ -435,6 +479,80 @@ const reset = () => {
   getProductList();
 };
 
+function optionalLimit(value: any) {
+  if (value === '' || value === null || value === undefined) {
+    return 0;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function formatLimitText(row: any) {
+  const limit = Number(row?.limitQty || 0);
+  if (!(limit > 0)) {
+    return '不限';
+  }
+  const packQty = Number(row?.packQty || 0);
+  if (
+    Number(row?.sellMode) !== 1 &&
+    packQty > 1 &&
+    row?.packUnit &&
+    limit >= packQty &&
+    limit % packQty === 0
+  ) {
+    return `${limit / packQty}${row.packUnit}`;
+  }
+  return `${limit}${row?.unit || ''}`;
+}
+
+function limitFormFields(row: any) {
+  const limit = Number(row?.limitQty || 0);
+  const packQty = Number(row?.packQty || 0);
+  const mode = Number(row?.sellMode);
+  if (!(limit > 0)) {
+    return { limitSmall: 0, limitPack: 0 };
+  }
+  if (mode === 2 && packQty > 1 && limit % packQty === 0) {
+    return { limitSmall: 0, limitPack: limit / packQty };
+  }
+  if (mode !== 1 && packQty > 1 && limit % packQty === 0) {
+    return { limitSmall: limit, limitPack: limit / packQty };
+  }
+  return { limitSmall: limit, limitPack: 0 };
+}
+
+function resolveLimitQty(data: any, source: any) {
+  const small = optionalLimit(data?.limitSmall);
+  const pack = optionalLimit(data?.limitPack);
+  const packQty = Number(source?.packQty || 0);
+  const mode = Number(source?.sellMode);
+  if (small < 0 || pack < 0 || !Number.isInteger(small) || !Number.isInteger(pack)) {
+    ElMessage.warning('限购数量须为整数');
+    return null;
+  }
+  if (mode === 2) {
+    if (!(pack > 0)) {
+      return 0;
+    }
+    if (!(packQty > 1)) {
+      ElMessage.warning('该商品没有大单位换算，不能按大单位限购');
+      return null;
+    }
+    return pack * packQty;
+  }
+  if (mode === 1 || !(packQty > 1)) {
+    return small;
+  }
+  if (small > 0 && pack > 0 && small !== pack * packQty) {
+    ElMessage.warning('大小单位限购需按包装数量折算成同一额度');
+    return null;
+  }
+  if (pack > 0) {
+    return pack * packQty;
+  }
+  return small;
+}
+
 // 点击操作列按钮
 const handleClick = async (row: any, label: string) => {
   console.log('row', row);
@@ -450,6 +568,7 @@ const handleClick = async (row: any, label: string) => {
       formTitle.value = label;
       formInfo.value = {
         ...row,
+        ...limitFormFields(row),
       }; // 确保是新的对象引用
       if (
         row.catagoryId &&
@@ -555,6 +674,13 @@ const confirmDialog = async (title: string, data: any) => {
       payload.syncWarehouse = true;
     }
   }
+  const limitQty = resolveLimitQty(data, formInfo.value);
+  if (limitQty == null) {
+    return;
+  }
+  payload.limitQty = limitQty;
+  delete payload.limitSmall;
+  delete payload.limitPack;
   // 价格、库存为选填：空值统一转 null，避免空字符串提交到后端
   ['price', 'productNum'].forEach((key) => {
     if (key in payload) {
@@ -611,7 +737,134 @@ const confirmDialog = async (title: string, data: any) => {
 };
 
 // 新增
+const shelfSelectedRows = () => Object.values(shelfSelectedMap);
+
+const clearShelfSelected = () => {
+  Object.keys(shelfSelectedMap).forEach((key) => {
+    delete shelfSelectedMap[key];
+  });
+};
+
+const loadShelfPage = async () => {
+  const storeId = resolveStoreId();
+  if (!storeId) {
+    ElMessage.warning($t('global.product.selectStore'));
+    return;
+  }
+  shelfLoading.value = true;
+  try {
+    const res = await getWarehouseGoodsApi({
+      storeId,
+      goodsName: shelfKeyword.value.trim() || undefined,
+      pageNum: shelfPage.pageNum,
+      pageSize: shelfPage.pageSize,
+    });
+    if (res.code !== 200) {
+      ElMessage.error(res.msg || '仓库商品加载失败');
+      return;
+    }
+    shelfRestoring = true;
+    shelfRows.value = (res.data?.list || []).map((item: any) => {
+      const saved = shelfSelectedMap[String(item.id)];
+      return {
+        ...item,
+        shelfQty: saved ? saved.shelfQty : (item.stockQty ?? 0),
+      };
+    });
+    shelfPage.total = Number(res.data?.total || 0);
+    await nextTick();
+    shelfRows.value.forEach((row) => {
+      if (shelfSelectedMap[String(row.id)]) {
+        shelfSelectedMap[String(row.id)] = row;
+        shelfTableRef.value?.toggleRowSelection(row, true);
+      }
+    });
+  } finally {
+    shelfRestoring = false;
+    shelfLoading.value = false;
+  }
+};
+
+const openShelfDialog = async () => {
+  if (!resolveStoreId()) {
+    ElMessage.warning($t('global.product.selectStore'));
+    return;
+  }
+  shelfKeyword.value = '';
+  shelfPage.pageNum = 1;
+  clearShelfSelected();
+  shelfVisible.value = true;
+  await loadShelfPage();
+};
+
+const searchShelf = () => {
+  shelfPage.pageNum = 1;
+  loadShelfPage();
+};
+
+const onShelfPageChange = (pageNum: number) => {
+  shelfPage.pageNum = pageNum;
+  loadShelfPage();
+};
+
+const onShelfSelectionChange = (rows: any[]) => {
+  if (shelfRestoring) {
+    return;
+  }
+  const pageIds = new Set(shelfRows.value.map((item) => String(item.id)));
+  pageIds.forEach((id) => {
+    delete shelfSelectedMap[id];
+  });
+  (rows || []).forEach((row) => {
+    shelfSelectedMap[String(row.id)] = row;
+  });
+};
+
+const confirmShelf = async () => {
+  const selected = shelfSelectedRows();
+  if (!selected.length) {
+    ElMessage.warning('请勾选要上架的商品');
+    return;
+  }
+  const listed = selected.find((item) => Number(item.listed) === 1);
+  if (listed) {
+    ElMessage.warning('该商品已上架不可重复上架');
+    return;
+  }
+  const items = [];
+  for (const item of selected) {
+    const quantity = Number(item.shelfQty);
+    if (!Number.isInteger(quantity) || quantity < 0) {
+      ElMessage.warning(`请填写「${item.goodsName}」的上架库存`);
+      return;
+    }
+    items.push({ id: item.id, quantity });
+  }
+  shelfSaving.value = true;
+  try {
+    const payload: Record<string, any> = { items };
+    const storeId = resolveStoreId();
+    if (storeId) {
+      payload.storeId = storeId;
+    }
+    const res = await batchShelfWarehouseGoodsApi(payload);
+    if (res.code === 200) {
+      ElMessage.success('上架成功');
+      shelfVisible.value = false;
+      getProductList();
+    } else {
+      ElMessage.error(res.msg || '上架失败');
+    }
+  } finally {
+    shelfSaving.value = false;
+  }
+};
+
 const handleAdd = async () => {
+  if (usesWarehouse.value) {
+    await openShelfDialog();
+    return;
+  }
   if (!resolveStoreId()) {
     ElMessage.warning($t('global.product.selectStore'));
     return;
@@ -970,6 +1223,10 @@ const getProductList = async () => {
   } else {
     delete obj.storeId;
   }
+  // 仓库店的上架商品页只看已经上架到小程序的商品
+  if (usesWarehouse.value) {
+    obj.productStatus = 1;
+  }
   try {
     isLoading.value = true;
     const res = await getProductListApi(obj);
@@ -1043,6 +1300,14 @@ onMounted(async () => {
   await ensurePcStoreId();
   await getCatagoryTree();
   await loadStoreUi(resolveUiStoreId());
+  if (usesWarehouse.value) {
+    const statusIndex = formConfig.list.findIndex(
+      (item) => item.prop === 'productStatus',
+    );
+    if (statusIndex >= 0) {
+      formConfig.list.splice(statusIndex, 1);
+    }
+  }
   getProductList();
 });
 </script>
@@ -1050,7 +1315,7 @@ onMounted(async () => {
 <template>
   <div v-loading="isLoading" class="product-list-page pd5">
     <!-- 左侧：商品分类树（一层） -->
-    <el-card class="tree-card">
+    <el-card class="tree-card xy-scroll">
       <div class="tree-title">{{ $t('global.product.catagory') }}</div>
       <Tree
         :key="treeKey"
@@ -1067,7 +1332,7 @@ onMounted(async () => {
           <template #extra>
             <div class="button-group">
               <el-button type="success" :icon="Plus" @click="handleAdd">
-                {{ $t('global.btn.add') }}
+                {{ usesWarehouse ? '新增上架商品' : $t('global.btn.add') }}
               </el-button>
             </div>
           </template>
@@ -1097,6 +1362,65 @@ onMounted(async () => {
       @close="closeDialog"
       @confirm="confirmDialog"
     />
+    <el-dialog
+      v-model="shelfVisible"
+      title="新增上架商品"
+      width="1040px"
+      :close-on-click-modal="false"
+    >
+      <div class="shelf-search">
+        <el-input
+          v-model="shelfKeyword"
+          clearable
+          placeholder="搜索品名"
+          @keyup.enter="searchShelf"
+          @clear="searchShelf"
+        />
+        <el-button type="primary" @click="searchShelf">搜索</el-button>
+      </div>
+      <el-table
+        ref="shelfTableRef"
+        v-loading="shelfLoading"
+        :data="shelfRows"
+        row-key="id"
+        max-height="420"
+        border
+        @selection-change="onShelfSelectionChange"
+      >
+        <el-table-column type="selection" width="48" />
+        <el-table-column prop="goodsName" label="品名" min-width="180" />
+        <el-table-column prop="productCode" label="商品编码" min-width="120" />
+        <el-table-column prop="barcode" label="条码" min-width="140" />
+        <el-table-column prop="catagoryName" label="商品分类" min-width="120" />
+        <el-table-column label="上架状态" width="100">
+          <template #default="{ row }">
+            {{ Number(row.listed) === 1 ? '已上架' : Number(row.listed) === 2 ? '已下架' : '未上架' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="上架库存" width="140">
+          <template #default="{ row }">
+            <el-input v-model="row.shelfQty" placeholder="请输入库存" />
+          </template>
+        </el-table-column>
+      </el-table>
+      <div class="shelf-pager">
+        <span>已选 {{ Object.keys(shelfSelectedMap).length }} 件</span>
+        <el-pagination
+          background
+          layout="total, prev, pager, next"
+          :total="shelfPage.total"
+          :page-size="shelfPage.pageSize"
+          :current-page="shelfPage.pageNum"
+          @current-change="onShelfPageChange"
+        />
+      </div>
+      <template #footer>
+        <el-button @click="shelfVisible = false">取消</el-button>
+        <el-button type="primary" :loading="shelfSaving" @click="confirmShelf">
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
     <el-dialog
       v-model="warehousePickerVisible"
       title="从仓库选择"
@@ -1158,6 +1482,7 @@ onMounted(async () => {
   flex-shrink: 0;
   width: 200px;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
@@ -1183,7 +1508,19 @@ onMounted(async () => {
 
 .button-group {
   display: inline-flex;
-  margin-left: 10px;
+}
+
+.shelf-search {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.shelf-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
 }
 
 .warehouse-picker-table {

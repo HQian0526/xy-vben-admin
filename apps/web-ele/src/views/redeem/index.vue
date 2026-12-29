@@ -36,7 +36,7 @@ function ruleText(row: any) {
 
 const tableConfig = reactive({
   list: [
-    { prop: 'storeName', label: $t('global.redeem.storeName') },
+    // { prop: 'storeName', label: $t('global.redeem.storeName') },
     {
       prop: 'productImg',
       label: $t('global.redeem.productImg'),

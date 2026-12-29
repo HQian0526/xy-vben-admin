@@ -356,7 +356,7 @@ watch(
 </script>
 
 <template>
-  <div v-loading="loading" class="dash">
+  <div v-loading="loading" class="dash xy-scroll">
     <section class="hero">
       <div>
         <p class="hello">{{ greeting }}{{ realName ? `，${realName}` : '' }}</p>
@@ -435,7 +435,11 @@ watch(
 
 <style lang="scss" scoped>
 .dash {
-  min-height: calc(100vh - 120px);
+  box-sizing: border-box;
+  height: var(--vben-content-height, 100%);
+  max-height: var(--vben-content-height, 100%);
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 20px;
   display: flex;
   flex-direction: column;

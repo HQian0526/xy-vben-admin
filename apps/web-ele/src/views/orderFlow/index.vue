@@ -311,7 +311,7 @@ onMounted(async () => {
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 360px;
+  min-height: 0;
   overflow: hidden;
 
   :deep(.el-card__body) {

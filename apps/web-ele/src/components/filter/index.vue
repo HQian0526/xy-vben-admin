@@ -49,19 +49,26 @@ const search = () => {
 
 const reset = async () => {
   props.formConfig.list.forEach((item: any) => {
-    if (item.prop) {
-      form[item.prop] = undefined;
-    }
+    syncFormItem(item);
   });
   emit('reset', form);
+};
+
+const syncFormItem = (item: any) => {
+  if (item.type === 'dateRange') {
+    form[item.startProp] = item.startValue ? item.startValue : undefined;
+    form[item.endProp] = item.endValue ? item.endValue : undefined;
+    return;
+  }
+  if (item.prop) {
+    form[item.prop] = item.value ? item.value : undefined;
+  }
 };
 
 // 将formConfig中的值同步到form对象
 const initFormData = () => {
   props.formConfig.list.forEach((item: any) => {
-    if (item.prop) {
-      form[item.prop] = item.value ? item.value : undefined;
-    }
+    syncFormItem(item);
   });
 };
 
@@ -89,12 +96,35 @@ watch(() => props.formConfig.list, initFormData, { deep: true });
       <ElDatePicker
         v-if="item.type === 'date'"
         v-model="form[item.prop]"
+        class="filter-date"
         type="date"
         :placeholder="item.placeholder"
         :clearable="item.clearable || true"
         :value-format="item.valueFormat"
         :format="item.format || item.valueFormat"
       />
+      <!-- 开始日期 至 结束日期，两个独立选择框 -->
+      <div v-if="item.type === 'dateRange'" class="filter-date-range">
+        <ElDatePicker
+          v-model="form[item.startProp]"
+          class="filter-date"
+          type="date"
+          :placeholder="item.startPlaceholder || item.placeholder"
+          :clearable="item.clearable || true"
+          :value-format="item.valueFormat || 'YYYY-MM-DD'"
+          :format="item.format || item.valueFormat || 'YYYY-MM-DD'"
+        />
+        <span class="filter-date-sep">{{ item.separator || $t('global.dateTo') }}</span>
+        <ElDatePicker
+          v-model="form[item.endProp]"
+          class="filter-date"
+          type="date"
+          :placeholder="item.endPlaceholder || item.placeholder"
+          :clearable="item.clearable || true"
+          :value-format="item.valueFormat || 'YYYY-MM-DD'"
+          :format="item.format || item.valueFormat || 'YYYY-MM-DD'"
+        />
+      </div>
       <!-- checkbox-group多选框 -->
       <ElCheckboxGroup v-if="item.type === 'checkbox'" v-model="form[item.prop]">
         <ElCheckbox v-for="(it, ind) in item.options" :key="ind" :value="it.value" name="type">
@@ -115,7 +145,9 @@ watch(() => props.formConfig.list, initFormData, { deep: true });
       <ElButton type="primary" :icon="Refresh" @click="reset">
         {{ $t('global.btn.reset') }}
       </ElButton>
-      <slot name="extra"></slot>
+      <span v-if="$slots.extra" class="filter-extra">
+        <slot name="extra"></slot>
+      </span>
     </ElFormItem>
   </ElForm>
 </template>
@@ -131,6 +163,35 @@ watch(() => props.formConfig.list, initFormData, { deep: true });
 
 .demo-form-inline .el-select {
   --el-select-width: 160px;
+}
+
+/* 日期框宽度刚好放下 yyyy-MM-dd */
+.demo-form-inline .filter-date.el-date-editor,
+.demo-form-inline .el-date-editor.filter-date,
+.demo-form-inline .filter-date .el-input__wrapper {
+  --el-date-editor-width: 148px;
+  width: 148px;
+}
+
+.filter-date-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-date-sep {
+  color: var(--el-text-color-regular);
+  line-height: 32px;
+}
+
+.filter-extra {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 12px;
+}
+
+.filter-extra .button-group {
+  margin-left: 0 !important;
 }
 
 ::v-deep.el-form-item {

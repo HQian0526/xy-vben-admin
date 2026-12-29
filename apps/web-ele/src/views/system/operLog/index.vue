@@ -29,7 +29,7 @@ const tableConfig = reactive({
     {
       prop: 'id',
       label: $t('global.operLog.id'),
-      width: '180px',
+      width: '200px',
     },
     {
       prop: 'operModule',

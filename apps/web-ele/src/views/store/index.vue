@@ -35,26 +35,37 @@ const tableConfig = reactive({
     {
       prop: 'storeId',
       label: $t('global.store.storeCode'),
+      width: '200px',
+      cellMode: 'nowrap',
     },
     {
       prop: 'storeName',
       label: $t('global.store.storeName'),
+      minWidth: '140px',
     },
     {
       prop: 'address',
       label: $t('global.store.storeAddress'),
+      minWidth: '180px',
+      cellMode: 'wrap',
     },
     {
       prop: 'realName',
       label: $t('global.store.storeManager'),
+      minWidth: '96px',
+      cellMode: 'nowrap',
     },
     {
       prop: 'identityPhone',
       label: $t('global.store.storePhone'),
+      width: '128px',
+      cellMode: 'nowrap',
     },
     {
       prop: 'createdTime',
       label: $t('global.createdTime'),
+      width: '120px',
+      cellMode: 'nowrap',
       filter: (value: any) => {
         return value ? value.slice(0, 10) : '';
       },
@@ -62,6 +73,8 @@ const tableConfig = reactive({
     {
       prop: 'storeTime',
       label: $t('global.store.expirationTime'),
+      width: '120px',
+      cellMode: 'nowrap',
       filter: (value: any) => {
         return value ? value.slice(0, 10) : '';
       },

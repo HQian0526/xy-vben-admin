@@ -69,8 +69,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-loading="loading" class="pd5">
-    <el-card>
+  <div v-loading="loading" class="pd5 form-page">
+    <el-card class="form-page-card xy-scroll">
       <el-form label-width="140px" style="max-width: 640px">
         <el-form-item label="新人福利">
           <el-switch v-model="form.enabled" :active-value="1" :inactive-value="0" />
@@ -102,6 +102,26 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.form-page {
+  min-height: 0;
+}
+
+.form-page-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.form-page-card :deep(.el-card__body) {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
 .hint {
   margin-left: 8px;
   color: #909399;

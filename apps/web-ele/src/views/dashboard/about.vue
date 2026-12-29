@@ -1,6 +1,6 @@
 <!-- 关于我们：公司业务介绍与商务合作入口（前端静态路由，菜单最底部） -->
 <template>
-  <div class="dashboard-home">
+  <div class="dashboard-home xy-scroll">
     <!-- 品牌与业务介绍 -->
     <section class="hero-section">
       <div class="hero-brand">
@@ -98,7 +98,11 @@ const businessList = [
 
 <style lang="scss" scoped>
 .dashboard-home {
-  min-height: calc(100vh - 120px);
+  box-sizing: border-box;
+  height: var(--vben-content-height, 100%);
+  max-height: var(--vben-content-height, 100%);
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 24px;
   display: flex;
   flex-direction: column;

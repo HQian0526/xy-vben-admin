@@ -6,6 +6,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   confirmMallRedeemApplyApi,
   getMallRedeemApplyListApi,
+  rejectMallRedeemApplyApi,
 } from '#/api';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
@@ -24,6 +25,7 @@ const list = reactive<any[]>([]);
 const statusMap: Record<number, string> = {
   0: $t('global.redeemRecord.pending'),
   1: $t('global.redeemRecord.confirmed'),
+  2: $t('global.redeemRecord.rejected'),
 };
 
 function ruleText(row: any) {
@@ -33,8 +35,7 @@ function ruleText(row: any) {
 
 const tableConfig = reactive({
   list: [
-    { prop: 'applyNo', label: $t('global.redeemRecord.applyNo'), width: '190px' },
-    { prop: 'storeName', label: $t('global.redeem.storeName') },
+    { prop: 'applyNo', label: $t('global.redeemRecord.applyNo'), width: '200px' },
     { prop: 'contact', label: $t('global.order.contact'), width: '120px' },
     {
       prop: 'productImg',
@@ -56,22 +57,34 @@ const tableConfig = reactive({
       width: '100px',
       filter: (value: any) => statusMap[Number(value)] ?? value,
     },
+    {
+      prop: 'rejectReason',
+      label: $t('global.redeemRecord.rejectReason'),
+      minWidth: '160px',
+      cellMode: 'wrap',
+      filter: (value: any) => value || '--',
+    },
     { prop: 'createdTime', label: $t('global.createdTime'), width: '170px' },
     {
       prop: 'orderNo',
       label: $t('global.order.orderNo'),
-      width: '190px',
+      width: '200px',
       filter: (value: any) => value || '--',
     },
     {
       prop: 'operation',
       label: $t('global.operation'),
       fixed: 'right',
-      width: '140px',
+      width: '220px',
       operations: [
         {
-          type: 'primary',
+          type: 'success',
           label: $t('global.redeemRecord.confirm'),
+          isShow: (item: any) => Number(item.status) === 0,
+        },
+        {
+          type: 'warning',
+          label: $t('global.redeemRecord.reject'),
           isShow: (item: any) => Number(item.status) === 0,
         },
       ],
@@ -104,6 +117,7 @@ const formConfig = reactive({
       options: [
         { label: $t('global.redeemRecord.pending'), value: '0' },
         { label: $t('global.redeemRecord.confirmed'), value: '1' },
+        { label: $t('global.redeemRecord.rejected'), value: '2' },
       ],
     },
   ] as Array<Record<string, any>>,
@@ -139,6 +153,9 @@ const handleClick = (row: any, label: string) => {
   if (label === $t('global.redeemRecord.confirm')) {
     handleConfirm(row);
   }
+  if (label === $t('global.redeemRecord.reject')) {
+    handleReject(row);
+  }
 };
 
 const handleConfirm = async (row: any) => {
@@ -155,6 +172,45 @@ const handleConfirm = async (row: any) => {
     const res = await confirmMallRedeemApplyApi({ id: row.id });
     if (res.code === 200) {
       ElMessage.success($t('global.redeemRecord.confirmSuccess'));
+      getList();
+    } else {
+      ElMessage.error(res.msg || $t('global.message.error'));
+    }
+  } catch (error) {
+    console.log(error);
+  }
+};
+
+const handleReject = async (row: any) => {
+  let reason = '';
+  try {
+    const result = await ElMessageBox.prompt(
+      $t('global.redeemRecord.rejectTip'),
+      $t('global.redeemRecord.reject'),
+      {
+        confirmButtonText: $t('global.btn.confirm'),
+        cancelButtonText: $t('global.btn.cancel'),
+        inputPlaceholder: $t('global.redeemRecord.rejectPlaceholder'),
+        inputPattern: /\S+/,
+        inputErrorMessage: $t('global.redeemRecord.rejectRequired'),
+        type: 'warning',
+      },
+    );
+    reason = String(result.value || '').trim();
+  } catch {
+    return;
+  }
+  if (!reason) {
+    ElMessage.warning($t('global.redeemRecord.rejectRequired'));
+    return;
+  }
+  try {
+    const res = await rejectMallRedeemApplyApi({
+      id: row.id,
+      rejectReason: reason,
+    });
+    if (res.code === 200) {
+      ElMessage.success($t('global.redeemRecord.rejectSuccess'));
       getList();
     } else {
       ElMessage.error(res.msg || $t('global.message.error'));

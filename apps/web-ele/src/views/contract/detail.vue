@@ -318,7 +318,7 @@ onMounted(async () => {
 
 <template>
   <div class="pd5 contract-detail-page">
-    <el-card class="detail-card">
+    <el-card class="detail-card xy-scroll">
       <div class="header">
         <el-button :icon="Back" @click="router.push('/contract-list')">
           {{ $t('global.btn.back') }}

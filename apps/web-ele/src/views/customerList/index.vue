@@ -2,15 +2,21 @@
 <!-- eslint-disable unicorn/prefer-spread -->
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 
+import { Download, Upload } from '@element-plus/icons-vue';
 import { useUserStore } from '@vben/stores';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElLoading, ElMessage, ElMessageBox } from 'element-plus';
 
 import {
   addStoreBlacklistApi,
   assistStoreMemberRechargeApi,
+  downloadCustomerImportTemplateApi,
   getCustomerListApi,
+  getStoreStaffListApi,
+  importCustomersApi,
+  listCustomerRegionApi,
+  updateCustomerProfileApi,
   updateStoreMemberStatusApi,
   verifyStoreMemberDebitApi,
 } from '#/api';
@@ -39,8 +45,28 @@ const tableConfig = reactive({
       label: $t('global.customerList.realName'),
     },
     {
+      prop: 'contactName',
+      label: $t('global.customerList.contactName'),
+    },
+    {
       prop: 'phone',
       label: $t('global.customerList.phone'),
+      cellMode: 'nowrap',
+      width: '130px',
+    },
+    {
+      prop: 'regionName',
+      label: $t('global.customerList.regionName'),
+    },
+    {
+      prop: 'customerAddress',
+      label: $t('global.customerList.customerAddress'),
+      cellMode: 'wrap',
+      minWidth: '180px',
+    },
+    {
+      prop: 'salesmanName',
+      label: $t('global.customerList.salesmanName'),
     },
     {
       prop: 'sex',
@@ -51,10 +77,10 @@ const tableConfig = reactive({
         return $t('global.user.sexUnset');
       },
     },
-    {
-      prop: 'storeName',
-      label: $t('global.customerList.storeName'),
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.customerList.storeName'),
+    // },
     {
       prop: 'isMember',
       type: 'tag',
@@ -75,6 +101,19 @@ const tableConfig = reactive({
       },
     },
     {
+      prop: 'memberPoints',
+      type: 'tag',
+      label: $t('global.customerList.memberPoints'),
+      width: '110px',
+      cellMode: 'nowrap',
+      tagType: () => 'warning',
+      filter: (value: any) => {
+        const n = Number(value);
+        const points = Number.isFinite(n) ? Math.max(Math.floor(n), 0) : 0;
+        return `${points} ${$t('global.customerList.pointsUnit')}`;
+      },
+    },
+    {
       prop: 'email',
       label: $t('global.user.email'),
     },
@@ -89,7 +128,6 @@ const tableConfig = reactive({
       prop: 'operation',
       label: $t('global.operation'),
       fixed: 'right',
-      width: '280px',
       operations: [
         {
           type: 'primary',
@@ -99,17 +137,17 @@ const tableConfig = reactive({
         {
           type: 'success',
           label: $t('global.customerList.recharge'),
-          isShow: () => true,
+          isShow: (row: any) => Number(row.importedOnly) !== 1,
         },
         {
           type: 'warning',
           label: $t('global.customerList.verify'),
-          isShow: () => true,
+          isShow: (row: any) => Number(row.importedOnly) !== 1,
         },
         {
           type: 'danger',
           label: $t('global.btn.blacklist'),
-          isShow: () => true,
+          isShow: (row: any) => Number(row.importedOnly) !== 1,
         },
       ],
     },
@@ -119,18 +157,57 @@ const list = reactive([]);
 const itemVisible = ref(false);
 const formTitle = ref($t('global.btn.edit'));
 const formInfo = ref<Record<string, any>>({});
-const editConfig = reactive([
-  {
-    label: $t('global.customerList.memberStatus'),
-    name: 'isMember',
-    type: 'select',
-    span: 24,
-    options: [
-      { label: $t('global.customerList.basicUser'), value: 0 },
-      { label: $t('global.customerList.memberUser'), value: 1 },
-    ],
-  },
-]);
+const regionOptions = ref<Array<{ label: string; value: any }>>([]);
+const salesmanOptions = ref<Array<{ label: string; value: any }>>([]);
+const editConfig = computed(() => {
+  const fields: Array<Record<string, any>> = [
+    {
+      label: $t('global.customerList.customerName'),
+      name: 'customerName',
+      type: 'input',
+      span: 24,
+    },
+    {
+      label: $t('global.customerList.contactName'),
+      name: 'contactName',
+      type: 'input',
+      span: 24,
+    },
+    {
+      label: $t('global.customerList.regionName'),
+      name: 'regionId',
+      type: 'select',
+      span: 24,
+      options: regionOptions.value,
+    },
+    {
+      label: $t('global.customerList.customerAddress'),
+      name: 'customerAddress',
+      type: 'input',
+      span: 24,
+    },
+    {
+      label: $t('global.customerList.salesmanName'),
+      name: 'salesmanId',
+      type: 'select',
+      span: 24,
+      options: salesmanOptions.value,
+    },
+  ];
+  if (Number(formInfo.value?.importedOnly) !== 1) {
+    fields.push({
+      label: $t('global.customerList.memberStatus'),
+      name: 'isMember',
+      type: 'select',
+      span: 24,
+      options: [
+        { label: $t('global.customerList.basicUser'), value: 0 },
+        { label: $t('global.customerList.memberUser'), value: 1 },
+      ],
+    });
+  }
+  return fields;
+});
 const editRules = reactive({
   isMember: [
     {
@@ -340,8 +417,17 @@ const confirmVerify = async () => {
 const handleEdit = (row: any) => {
   formTitle.value = $t('global.btn.edit');
   formInfo.value = {
-    userId: row.id != null ? String(row.id) : '',
+    userId: Number(row.importedOnly) === 1 ? '' : row.id != null ? String(row.id) : '',
+    profileId: row.profileId != null ? String(row.profileId) : '',
+    id: Number(row.importedOnly) === 1 && row.profileId != null ? String(row.profileId) : '',
     storeId: row.bindStoreId != null ? String(row.bindStoreId) : '',
+    importedOnly: Number(row.importedOnly) === 1 ? 1 : 0,
+    customerName: row.customerName || row.realName || '',
+    contactName: row.contactName || '',
+    regionId: row.regionId != null ? String(row.regionId) : '',
+    customerAddress: row.customerAddress || row.address || '',
+    salesmanId: row.salesmanId != null ? String(row.salesmanId) : '',
+    salesmanName: row.salesmanName || '',
     isMember: Number(row.isMember) === 1 ? 1 : 0,
   };
   itemVisible.value = true;
@@ -352,14 +438,22 @@ const closeDialog = () => {
 };
 
 const confirmDialog = async (_title: string, data: any) => {
-  const payload: Record<string, any> = {
-    userId: data.userId,
-    isMember: Number(data.isMember) === 1 ? 1 : 0,
+  const profilePayload: Record<string, any> = {
+    id: data.id || data.profileId || undefined,
+    userId: data.userId || undefined,
+    customerName: data.customerName,
+    contactName: data.contactName,
+    customerAddress: data.customerAddress,
+    regionId: data.regionId || undefined,
+    salesmanId: data.salesmanId || undefined,
+    salesmanName: data.salesmanName,
   };
   if (isAdmin.value && data.storeId) {
-    payload.storeId = data.storeId;
+    profilePayload.storeId = data.storeId;
+  } else if (pcStoreId()) {
+    profilePayload.storeId = pcStoreId();
   }
-  if (payload.isMember === 0) {
+  if (Number(data.importedOnly) !== 1 && Number(data.isMember) === 0) {
     try {
       await ElMessageBox.confirm(
         $t('global.customerList.confirmDemoteChain'),
@@ -371,20 +465,28 @@ const confirmDialog = async (_title: string, data: any) => {
     }
   }
   try {
-    const res = await updateStoreMemberStatusApi(payload);
-    if (res.code === 200) {
-      ElMessage({
-        type: 'success',
-        message: $t('global.message.success'),
-      });
-      itemVisible.value = false;
-      getCustomerList();
-    } else {
-      ElMessage({
-        type: 'error',
-        message: res.msg || res.message || $t('global.message.error'),
-      });
+    const profileRes = await updateCustomerProfileApi(profilePayload);
+    if (profileRes.code !== 200) {
+      ElMessage.error(profileRes.msg || profileRes.message || $t('global.message.error'));
+      return;
     }
+    if (Number(data.importedOnly) !== 1) {
+      const payload: Record<string, any> = {
+        userId: data.userId,
+        isMember: Number(data.isMember) === 1 ? 1 : 0,
+      };
+      if (isAdmin.value && data.storeId) {
+        payload.storeId = data.storeId;
+      }
+      const res = await updateStoreMemberStatusApi(payload);
+      if (res.code !== 200) {
+        ElMessage.error(res.msg || res.message || $t('global.message.error'));
+        return;
+      }
+    }
+    ElMessage.success($t('global.message.success'));
+    itemVisible.value = false;
+    getCustomerList();
   } catch {}
 };
 
@@ -468,16 +570,161 @@ const getCustomerList = async () => {
   }
 };
 
+const importInputRef = ref<HTMLInputElement | null>(null);
+const importing = ref(false);
+let importLoading: ReturnType<typeof ElLoading.service> | null = null;
+const importResultVisible = ref(false);
+const importResult = reactive({
+  successCount: 0,
+  failCount: 0,
+  failures: [] as Array<{ rowNum: number; customerName: string; phone: string; message: string }>,
+});
+
+const closeImportLoading = () => {
+  importLoading?.close();
+  importLoading = null;
+};
+
+const saveBlob = async (blob: Blob, filename: string) => {
+  if (blob.type && blob.type.includes('json')) {
+    const text = await blob.text();
+    try {
+      const data = JSON.parse(text);
+      ElMessage.error(data.msg || $t('global.message.error'));
+    } catch {
+      ElMessage.error($t('global.message.error'));
+    }
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+};
+
+const downloadTemplate = async () => {
+  try {
+    const blob = await downloadCustomerImportTemplateApi();
+    await saveBlob(blob instanceof Blob ? blob : new Blob([blob]), '顾客导入模板.xlsx');
+  } catch (error) {
+    console.log(error);
+  }
+};
+
+const openImport = () => {
+  if (!pcStoreId()) {
+    ElMessage.warning($t('global.customerList.selectStore'));
+    return;
+  }
+  importInputRef.value?.click();
+};
+
+const onImportFile = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const name = file.name.toLowerCase();
+  if (!name.endsWith('.xlsx') && !name.endsWith('.xls')) {
+    ElMessage.warning('请上传xlsx或xls格式的Excel文件');
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      $t('global.customerList.importConfirm', { name: file.name }),
+      $t('global.customerList.importTitle'),
+      { type: 'warning', confirmButtonText: '开始导入', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+  importing.value = true;
+  importLoading = ElLoading.service({
+    lock: true,
+    fullscreen: true,
+    text: $t('global.customerList.importing'),
+    background: 'rgba(0, 0, 0, 0.45)',
+  });
+  try {
+    const payload: { file: File; storeId?: string } = { file };
+    const storeId = pcStoreId();
+    if (storeId) payload.storeId = String(storeId);
+    const res = await importCustomersApi(payload);
+    if (res.code === 200) {
+      const data = res.data || {};
+      importResult.successCount = Number(data.successCount || 0);
+      importResult.failCount = Number(data.failCount || 0);
+      importResult.failures = data.failures || [];
+      getCustomerList();
+      loadRegionAndStaff();
+      if (importResult.failCount > 0) {
+        importResultVisible.value = true;
+        ElMessage.warning(res.msg || '部分数据导入失败');
+      } else {
+        ElMessage.success(res.msg || '导入成功');
+      }
+    } else {
+      ElMessage.error(res.msg || '导入失败');
+    }
+  } catch (error) {
+    console.log(error);
+  } finally {
+    importing.value = false;
+    closeImportLoading();
+  }
+};
+
+const loadRegionAndStaff = async () => {
+  const storeId = pcStoreId();
+  if (!storeId) return;
+  try {
+    const [regionRes, staffRes] = await Promise.all([
+      listCustomerRegionApi({ storeId }),
+      getStoreStaffListApi({ storeId, pageNum: 1, pageSize: 100 }),
+    ]);
+    const regions = regionRes?.data || [];
+    regionOptions.value = (Array.isArray(regions) ? regions : []).map((item: any) => ({
+      label: item.regionName,
+      value: String(item.id),
+      keepValue: true,
+    }));
+    const staffList = staffRes?.data?.list || [];
+    salesmanOptions.value = staffList.map((item: any) => ({
+      label: item.realName || item.phone,
+      value: String(item.id),
+      keepValue: true,
+    }));
+  } catch (error) {
+    console.log(error);
+  }
+};
+
 onMounted(async () => {
   await ensurePcStoreId();
+  await loadRegionAndStaff();
   getCustomerList();
+});
+
+onBeforeUnmount(() => {
+  closeImportLoading();
 });
 </script>
 
 <template>
   <div v-loading="isLoading" class="pd5">
     <el-card>
-      <Filter :form-config="formConfig" @search="search" @reset="reset" />
+      <Filter :form-config="formConfig" @search="search" @reset="reset">
+        <template #extra>
+          <el-button :icon="Download" @click="downloadTemplate">
+            {{ $t('global.customerList.downloadTemplate') }}
+          </el-button>
+          <el-button type="primary" :icon="Upload" :loading="importing" @click="openImport">
+            {{ $t('global.btn.import') }}
+          </el-button>
+        </template>
+      </Filter>
     </el-card>
     <el-card class="table-box mgt5">
       <Table
@@ -600,6 +847,34 @@ onMounted(async () => {
         >
           {{ $t('global.btn.confirm') }}
         </el-button>
+      </template>
+    </el-dialog>
+
+    <input
+      ref="importInputRef"
+      type="file"
+      accept=".xlsx,.xls"
+      style="display: none"
+      @change="onImportFile"
+    />
+
+    <el-dialog
+      v-model="importResultVisible"
+      title="导入结果"
+      width="720px"
+      :close-on-click-modal="false"
+    >
+      <p>
+        成功 {{ importResult.successCount }} 条，失败 {{ importResult.failCount }} 条
+      </p>
+      <el-table :data="importResult.failures" max-height="420" border>
+        <el-table-column prop="rowNum" label="行号" width="80" />
+        <el-table-column prop="customerName" label="客户名称" min-width="140" />
+        <el-table-column prop="phone" label="联系电话" min-width="130" />
+        <el-table-column prop="message" label="失败原因" min-width="220" />
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="importResultVisible = false">知道了</el-button>
       </template>
     </el-dialog>
   </div>

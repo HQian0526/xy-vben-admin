@@ -50,15 +50,15 @@ const platformReady = computed(() =>
 
 const tableConfig = reactive({
   list: [
-    {
-      prop: 'storeName',
-      label: $t('global.printer.storeName'),
-      minWidth: '140px',
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.printer.storeName'),
+    //   minWidth: '140px',
+    // },
     {
       prop: 'printerSn',
       label: $t('global.printer.printerSn'),
-      minWidth: '140px',
+      minWidth: '200px',
     },
     {
       prop: 'boundLabel',
@@ -298,6 +298,7 @@ onMounted(async () => {
         :list="list"
         :total="list.length"
         :pagination="false"
+        :fill="true"
         @handle-click="handleClick"
       />
     </el-card>

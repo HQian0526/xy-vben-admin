@@ -18,11 +18,40 @@ export async function getMallOrderDetailApi(orderNo: string) {
   });
 }
 
+/** 业务开单按电话精确匹配本店顾客 */
+export async function matchStaffCustomerApi(param: { phone: string; storeId?: string | number }) {
+  return requestClient.get('/mallOrder/staffMatchCustomer', {
+    params: param,
+  });
+}
+
+/** 业务代开单预览 */
+export async function previewStaffCheckoutApi(data: any) {
+  return requestClient.post('/mallOrder/staffPreviewCheckout', data);
+}
+
+/** 业务代开单 */
+export async function staffCheckoutApi(data: any) {
+  return requestClient.post('/mallOrder/staffCheckout', data);
+}
+
 /**
  * 订单退款
  */
 export async function refundMallOrderApi(data: any) {
   return requestClient.post('/mallOrder/refund', data);
+}
+
+export async function getMallSalesReportApi(param: any) {
+  return requestClient.get('/mallSalesReport/query', {
+    params: param,
+  });
+}
+
+export async function exportMallSalesReportApi(param: any) {
+  return requestClient.download('/mallSalesReport/export', {
+    params: param,
+  });
 }
 
 /**

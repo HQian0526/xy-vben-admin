@@ -67,11 +67,11 @@ const tableConfig = reactive({
       label: $t('global.verifyLog.remark'),
       filter: (value: any) => value || '—',
     },
-    {
-      prop: 'storeName',
-      label: $t('global.verifyLog.storeName'),
-      filter: (value: any) => value || '—',
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.verifyLog.storeName'),
+    //   filter: (value: any) => value || '—',
+    // },
   ],
 });
 const list = reactive([]);

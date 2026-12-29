@@ -276,7 +276,7 @@ onMounted(async () => {
 
 <template>
   <div class="pd5 member-page">
-    <el-card>
+    <el-card class="member-card xy-scroll">
       <el-form label-width="96px" class="lookup-form" @submit.prevent>
         <el-form-item :label="$t('global.memberVerify.phone')" required>
           <div class="phone-row">
@@ -411,8 +411,22 @@ onMounted(async () => {
 
 .member-page {
   max-width: 760px;
+  min-height: 0;
+}
+
+.member-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
 
   :deep(.el-card__body) {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
     padding: 24px !important;
   }
 }

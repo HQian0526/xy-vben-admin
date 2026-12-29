@@ -3,9 +3,15 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { ElTooltip } from 'element-plus';
 
-const props = defineProps<{
-  text: unknown;
-}>();
+const props = withDefaults(
+  defineProps<{
+    text: unknown;
+    mode?: 'full' | 'nowrap' | 'wrap';
+  }>(),
+  {
+    mode: 'wrap',
+  },
+);
 
 const el = ref<HTMLElement>();
 const overflow = ref(false);
@@ -19,7 +25,7 @@ const display = computed(() => {
 
 function measure() {
   const node = el.value;
-  if (!node || !display.value) {
+  if (!node || !display.value || props.mode !== 'wrap') {
     overflow.value = false;
     return;
   }
@@ -47,7 +53,7 @@ onMounted(() => {
   }
 });
 
-watch(display, () => nextTick(measure));
+watch([display, () => props.mode], () => nextTick(measure));
 
 onBeforeUnmount(() => {
   observer?.disconnect();
@@ -62,7 +68,16 @@ onBeforeUnmount(() => {
     :show-after="200"
     popper-class="table-cell-tooltip"
   >
-    <div ref="el" class="cell-clamp">{{ display }}</div>
+    <div
+      ref="el"
+      class="cell-clamp"
+      :class="{
+        'is-nowrap': mode === 'nowrap',
+        'is-full': mode === 'full',
+      }"
+    >
+      {{ display }}
+    </div>
   </ElTooltip>
 </template>
 
@@ -76,6 +91,26 @@ onBeforeUnmount(() => {
   width: 100%;
   line-height: 22px;
   max-height: 44px;
+  word-break: break-all;
+  white-space: normal;
+}
+
+.cell-clamp.is-nowrap {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  max-height: none;
+  word-break: keep-all;
+  white-space: nowrap;
+}
+
+.cell-clamp.is-full {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  max-height: none;
   word-break: break-all;
   white-space: normal;
 }

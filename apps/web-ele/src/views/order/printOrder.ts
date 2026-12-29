@@ -88,7 +88,8 @@ function ticketHtml(data: any) {
   const items = Array.isArray(data.items) ? data.items : [];
   const rows = items
     .map((item: any) => {
-      return `<div class="line"><span>${escapeHtml(item.productName)}</span><span>x${escapeHtml(item.quantity)} ${money(item.amount)}</span></div>`;
+      const name = item?.redeemItemId ? `【兑奖】${item.productName || ''}` : item.productName;
+      return `<div class="line"><span>${escapeHtml(name)}</span><span>x${escapeHtml(item.quantity)} ${money(item.amount)}</span></div>`;
     })
     .join('');
   const delivery =
@@ -110,6 +111,7 @@ function ticketHtml(data: any) {
   <h1>${escapeHtml(data.storeName || '店铺订单')}</h1>
   <div>时间：${escapeHtml(formatTime(data.paidTime))}</div>
   <div>订单：${escapeHtml(data.orderNo)}</div>
+  ${items.some((item: any) => item?.redeemItemId) ? '<div>本单含兑奖商品，请核验瓶盖</div>' : ''}
   <hr>
   ${rows}
   <hr>
@@ -130,15 +132,17 @@ function salesSlipHtml(data: any) {
     .map((item: any, index: number) => {
       const qty = Number(item.quantity || 0);
       totalQty += qty;
+      const redeem = !!item?.redeemItemId;
+      const name = redeem ? `【兑奖】${item.productName || ''}` : item.productName;
       return `<tr>
         <td>${index + 1}</td>
         <td>${escapeHtml(item.barcode || '')}</td>
-        <td class="name">${escapeHtml(item.productName)}</td>
+        <td class="name">${escapeHtml(name)}</td>
         <td>${escapeHtml(item.spec || '')}</td>
         <td>${qty}</td>
         <td>${money(item.price)}</td>
         <td>${money(item.amount)}</td>
-        <td></td>
+        <td>${redeem ? '兑奖' : ''}</td>
       </tr>`;
     })
     .join('');
@@ -156,6 +160,9 @@ function salesSlipHtml(data: any) {
   .sum { display: flex; justify-content: space-between; border: 1px solid #333; border-top: none; padding: 6px; font-size: 14px; }
   .note { margin-top: 8px; font-size: 12px; line-height: 1.6; }
   .sign { display: flex; justify-content: space-between; margin-top: 10px; font-size: 14px; }
+  .qr-row { display: flex; justify-content: flex-end; gap: 28px; margin-top: 16px; }
+  .qr-item { text-align: center; font-size: 12px; }
+  .qr-item img { width: 108px; height: 108px; display: block; margin: 0 auto 4px; }
 </style></head><body>
   <h1>销售单</h1>
   <div class="meta">
@@ -166,6 +173,7 @@ function salesSlipHtml(data: any) {
     <div>联系电话：${escapeHtml(data.contact || '')}</div>
     <div>门店：${escapeHtml(data.storeName || '')}</div>
   </div>
+  ${items.some((item: any) => item?.redeemItemId) ? '<div class="note">本单含兑奖商品，请核验瓶盖后再交货。</div>' : ''}
   <table>
     <thead>
       <tr>
@@ -189,7 +197,23 @@ function salesSlipHtml(data: any) {
   <div class="sign">
     <span>制单人：${escapeHtml(data.makerName || '')}</span><span>点货人：</span><span>送货人：</span><span>收款人：</span>
   </div>
+  ${qrBlock(data)}
 </body></html>`;
+}
+
+function qrBlock(data: any) {
+  const pay = String(data?.payQrUrl || '').trim();
+  const store = String(data?.storeQrUrl || '').trim();
+  if (!pay && !store) {
+    return '';
+  }
+  const payHtml = pay
+    ? `<div class="qr-item"><img src="${escapeHtml(pay)}" alt="扫码支付"><div>扫码支付</div></div>`
+    : '';
+  const storeHtml = store
+    ? `<div class="qr-item"><img src="${escapeHtml(store)}" alt="门店小程序"><div>门店小程序</div></div>`
+    : '';
+  return `<div class="qr-row">${payHtml}${storeHtml}</div>`;
 }
 
 export function openOrderPrint(data: any) {

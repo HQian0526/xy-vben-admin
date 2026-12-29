@@ -29,7 +29,7 @@ const zoneProductIds = ref<Set<string>>(new Set());
 
 const tableConfig = reactive({
   list: [
-    { prop: 'storeName', label: $t('global.seckill.storeName') },
+    // { prop: 'storeName', label: $t('global.seckill.storeName') },
     {
       prop: 'productImg',
       label: $t('global.seckill.productImg'),

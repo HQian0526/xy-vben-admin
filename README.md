@@ -6,7 +6,7 @@
 
 系统包含：微信小程序（顾客充值、点单、预约、支付等功能）+电脑管理端（商家在后台查看经营数据、流水、对账、管理员工等），以及一套后端。
 
-本仓库是 **PC 管理端**，基于 [Vue Vben Admin](https://github.com/vbenjs/vue-vben-admin) 5 + Element Plus 改的，实际业务在 `apps/web-ele`。
+本仓库是 **PC 管理端**，基于 [Vue Vben Admin](https://github.com/vbenjs/vue-vben-admin) 5 + Element Plus 改的，实际业务在 `apps/web-ele`。页面语法、列表列宽和组件用法见 [apps/web-ele/README.md](apps/web-ele/README.md)。
 
 | 仓库                                                                  | 说明        |
 | ------------------------------------------------------------------- | --------- |

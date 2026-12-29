@@ -2,8 +2,9 @@
 <!-- eslint-disable unicorn/prefer-spread -->
 <!-- eslint-disable no-console -->
 <script lang="ts" setup>
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue';
 
+import { Plus } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 
 import {
@@ -13,6 +14,7 @@ import {
   getMallOrderPrintDataApi,
   reprintMallOrderApi,
 } from '#/api';
+import StaffCheckout from './staffCheckout.vue';
 import CellClamp from '#/components/table/CellClamp.vue';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
@@ -26,6 +28,7 @@ import { ensurePcStoreId, pcStoreId } from '#/store';
 import { resolveFileUrl } from '#/utils';
 
 const isLoading = ref(false);
+const staffCheckoutVisible = ref(false);
 //* *************table相关变量**************
 const total = ref(10);
 const pageInfo = reactive({
@@ -43,25 +46,40 @@ const payStatusMap: Record<number, string> = {
   5: $t('global.order.fullRefund'),
 };
 
-function isRedeemOrder(row: any) {
-  if (String(row?.discountDesc || '') === '兑奖兑换') {
-    return true;
-  }
-  if (String(row?.remark || '').startsWith('兑奖')) {
-    return true;
-  }
+function hasRedeemItem(row: any) {
   return (row?.items || []).some((item: any) => item?.redeemItemId);
 }
 
+function isPureRedeemOrder(row: any) {
+  if (String(row?.discountDesc || '') === '兑奖兑换') {
+    return true;
+  }
+  const items = row?.items || [];
+  if (items.length) {
+    return items.every((item: any) => item?.redeemItemId);
+  }
+  return String(row?.remark || '').startsWith('兑奖');
+}
+
 function payStatusText(row: any) {
-  if (isRedeemOrder(row) && Number(row?.payStatus) === 1) {
+  if (isPureRedeemOrder(row) && Number(row?.payStatus) === 1) {
     return $t('global.order.payRedeemed');
   }
-  return payStatusMap[Number(row?.payStatus)] ?? row?.payStatus;
+  if (Number(row?.payStatus) === 0 && Number(row?.codFlag) === 1) {
+    return hasRedeemItem(row) ? '货到付款待支付 · 含兑奖' : '货到付款待支付';
+  }
+  const text = payStatusMap[Number(row?.payStatus)] ?? row?.payStatus;
+  if (hasRedeemItem(row) && !isPureRedeemOrder(row)) {
+    return `${text} · ${$t('global.order.hasRedeem')}`;
+  }
+  return text;
 }
 
 function payStatusTagType(row: any) {
-  if (isRedeemOrder(row) && Number(row?.payStatus) === 1) {
+  if (isPureRedeemOrder(row) && Number(row?.payStatus) === 1) {
+    return 'warning';
+  }
+  if (hasRedeemItem(row)) {
     return 'warning';
   }
   const status = Number(row?.payStatus);
@@ -83,16 +101,44 @@ const tableConfig = reactive({
     {
       prop: 'orderNo',
       label: $t('global.order.orderNo'),
-      width: '190px',
+      width: '200px',
     },
-    {
-      prop: 'storeName',
-      label: $t('global.order.storeName'),
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.order.storeName'),
+    // },
     {
       prop: 'contact',
       label: $t('global.order.contact'),
+      width: '128px',
+      cellMode: 'nowrap',
+    },
+    {
+      prop: 'customerName',
+      label: $t('global.order.customerName'),
+      minWidth: '100px',
+      filter: (value: any) => {
+        return value || '--';
+      },
+    },
+    {
+      prop: 'salesmanName',
+      label: $t('global.order.salesmanName'),
+      minWidth: '100px',
+      filter: (value: any) => {
+        return value || '--';
+      },
+    },
+    {
+      prop: 'orderSource',
+      type: 'tag',
+      label: $t('global.order.orderSource'),
       width: '120px',
+      tagType: (row: any) => (Number(row.orderSource) === 2 ? 'warning' : 'success'),
+      filter: (_value: any, row: any) =>
+        Number(row?.orderSource) === 2
+          ? $t('global.order.sourceStaff')
+          : $t('global.order.sourceMiniapp'),
     },
     {
       prop: 'payAmount',
@@ -111,14 +157,14 @@ const tableConfig = reactive({
       prop: 'payStatus',
       type: 'tag',
       label: $t('global.order.payStatus'),
-      width: '110px',
+      width: '160px',
       tagType: (row: any) => payStatusTagType(row),
       filter: (_value: any, row: any) => payStatusText(row),
     },
     {
       prop: 'paidTime',
       label: $t('global.order.paidTime'),
-      width: '170px',
+      width: '176px',
       filter: (value: any) => {
         return value || '--';
       },
@@ -137,8 +183,8 @@ const tableConfig = reactive({
     },
     {
       prop: 'createdTime',
-      label: $t('global.createdTime'),
-      width: '170px',
+      label: $t('global.order.orderTime'),
+      width: '176px',
     },
     {
       prop: 'operation',
@@ -148,7 +194,7 @@ const tableConfig = reactive({
       operations: [
         {
           type: 'primary',
-          label: $t('global.btn.viewProducts'),
+          label: $t('global.btn.detail'),
           isShow: () => true,
         },
         {
@@ -157,7 +203,8 @@ const tableConfig = reactive({
           isShow: (item: any) =>
             Number(item.payStatus) === 1 ||
             Number(item.payStatus) === 3 ||
-            Number(item.payStatus) === 4,
+            Number(item.payStatus) === 4 ||
+            (Number(item.payStatus) === 0 && Number(item.codFlag) === 1),
         },
         {
           type: 'danger',
@@ -177,6 +224,24 @@ const list = reactive([]);
 const formConfig = reactive({
   list: [
     {
+      type: 'input',
+      prop: 'orderNo',
+      label: $t('global.order.orderNo'),
+      value: '',
+      placeholder: $t('global.pleaseEnter') + $t('global.order.orderNo'),
+    },
+    {
+      type: 'select',
+      prop: 'orderSource',
+      label: $t('global.order.orderSource'),
+      value: '',
+      placeholder: `${$t('global.pleaseSelect')}${$t('global.order.orderSource')}`,
+      options: [
+        { label: $t('global.order.sourceMiniapp'), value: '1' },
+        { label: $t('global.order.sourceStaff'), value: '2' },
+      ],
+    },
+    {
       type: 'select',
       prop: 'payStatus',
       label: $t('global.order.payStatus'),
@@ -191,26 +256,36 @@ const formConfig = reactive({
         { label: $t('global.order.fullRefund'), value: '5' },
       ],
     },
+    {
+      type: 'date',
+      prop: 'startDate',
+      label: $t('global.order.orderDate'),
+      value: '',
+      valueFormat: 'YYYY-MM-DD',
+      placeholder: $t('global.pleaseSelect') + $t('global.order.orderDate'),
+    },
   ] as Array<Record<string, any>>,
 });
 
-//* *************查看商品相关**************
+//* *************订单详情**************
 const productVisible = ref(false);
 const productLoading = ref(false);
 const productList = ref<any[]>([]);
 const productOrderNo = ref('');
 const productDiscountDesc = ref('');
+const detailCodFlag = ref(0);
+const detailPayQrUrl = ref('');
 
 //* *************退款相关**************
 const refundVisible = ref(false);
 const refundSubmitting = ref(false);
 const currentOrder = ref<Record<string, any>>({});
 const refundForm = reactive({
-  fullRefund: true,
+  refundMode: 1,
   refundAmount: undefined as number | undefined,
   reason: '',
-  restoreStock: false,
 });
+const refundItems = ref<any[]>([]);
 
 const remainRefundAmount = computed(() => {
   const payFen = Number(currentOrder.value?.payAmountFen);
@@ -223,16 +298,22 @@ const remainRefundAmount = computed(() => {
   return Number(Math.max(0, pay - refunded).toFixed(2));
 });
 
-watch(
-  () => refundForm.fullRefund,
-  (full) => {
-    if (full) {
-      refundForm.refundAmount = remainRefundAmount.value;
-    } else {
-      refundForm.refundAmount = undefined;
-    }
-  },
+const selectedReturnItems = computed(() =>
+  refundItems.value
+    .filter((item) => item.checked && Number(item.returnQty) > 0)
+    .map((item) => ({
+      orderItemId: item.id,
+      quantity: Number(item.returnQty),
+    })),
 );
+
+function selectAllReturn() {
+  refundItems.value.forEach((item) => {
+    const remain = Number(item.remainReturnQty) || 0;
+    item.checked = remain > 0;
+    item.returnQty = remain;
+  });
+}
 
 const search = (form: any) => {
   console.log('form', form);
@@ -256,8 +337,8 @@ const handleClick = (row: any, label: string) => {
   console.log('row', row);
   console.log('label', label);
   switch (label) {
-    case $t('global.btn.viewProducts'): {
-      handleViewProducts(row);
+    case $t('global.btn.detail'): {
+      handleViewDetail(row);
       break;
     }
     case $t('global.btn.printOrder'): {
@@ -293,6 +374,12 @@ const getOrderList = async () => {
     pageNum: pageInfo.pageNum,
     pageSize: pageInfo.pageSize,
   };
+  if (obj.orderSource === '' || obj.orderSource == null) {
+    delete obj.orderSource;
+  }
+  if (obj.payStatus === '' || obj.payStatus == null) {
+    delete obj.payStatus;
+  }
   const storeId = pcStoreId();
   if (storeId) {
     obj.storeId = storeId;
@@ -321,26 +408,26 @@ const getOrderList = async () => {
   }
 };
 
-// 查看商品
-const handleViewProducts = async (row: any) => {
+// 打开订单详情。货到付款单会带上顾客扫码支付的小程序码
+const handleViewDetail = async (row: any) => {
   productOrderNo.value = row.orderNo || '';
   productDiscountDesc.value = row.discountDesc || '';
+  detailCodFlag.value = Number(row.codFlag) === 1 ? 1 : 0;
+  detailPayQrUrl.value = String(row.payQrUrl || '').trim();
   productVisible.value = true;
-  productList.value = [];
-  // 列表里已带 items 时直接展示；否则再查详情
-  if (Array.isArray(row.items) && row.items.length > 0) {
-    productList.value = row.items;
-    return;
-  }
+  productList.value = Array.isArray(row.items) ? row.items : [];
   if (!row.orderNo) return;
   productLoading.value = true;
   try {
     const res = await getMallOrderDetailApi(row.orderNo);
     if (res.code === 200) {
-      productList.value = res.data?.items || [];
-      if (res.data?.discountDesc) {
-        productDiscountDesc.value = res.data.discountDesc;
+      const order = res.data?.order || res.data || {};
+      productList.value = order.items || res.data?.items || productList.value;
+      if (order.discountDesc || res.data?.discountDesc) {
+        productDiscountDesc.value = order.discountDesc || res.data.discountDesc;
       }
+      detailCodFlag.value = Number(order.codFlag) === 1 ? 1 : 0;
+      detailPayQrUrl.value = String(order.payQrUrl || '').trim();
     } else {
       ElMessage({
         type: 'error',
@@ -359,16 +446,48 @@ const closeProductDialog = () => {
   productList.value = [];
   productOrderNo.value = '';
   productDiscountDesc.value = '';
+  detailCodFlag.value = 0;
+  detailPayQrUrl.value = '';
 };
 
+function canSystemRefund(row: any) {
+  const source = Number(row?.orderSource) === 2 ? 2 : 1;
+  const channel = Number(row?.payChannel);
+  const miniappPaid = channel === 1 || channel === 2 || channel === 4;
+  return source === 1 && miniappPaid;
+}
+
 // 打开退款弹窗
-const handleOpenRefund = (row: any) => {
+const handleOpenRefund = async (row: any) => {
+  if (!canSystemRefund(row)) {
+    ElMessage({
+      type: 'warning',
+      message: $t('global.order.refundNotMiniapp'),
+    });
+    return;
+  }
   currentOrder.value = { ...row };
-  refundForm.fullRefund = true;
-  refundForm.refundAmount = remainRefundAmount.value;
+  refundForm.refundMode = 1;
   refundForm.reason = '';
-  refundForm.restoreStock = false;
+  refundItems.value = [];
   refundVisible.value = true;
+  refundForm.refundAmount = remainRefundAmount.value;
+  if (!row?.orderNo) return;
+  try {
+    const res = await getMallOrderDetailApi(row.orderNo);
+    if (res.code === 200) {
+      const order = res.data?.order || res.data || {};
+      currentOrder.value = { ...currentOrder.value, ...order };
+      refundForm.refundAmount = remainRefundAmount.value;
+      refundItems.value = (order.items || []).map((item: any) => ({
+        ...item,
+        checked: false,
+        returnQty: Number(item.remainReturnQty) || 0,
+      }));
+    }
+  } catch (error) {
+    console.log(error);
+  }
 };
 
 const handleReprint = async (row: any) => {
@@ -403,10 +522,10 @@ const handleReprint = async (row: any) => {
 const closeRefundDialog = () => {
   refundVisible.value = false;
   currentOrder.value = {};
-  refundForm.fullRefund = true;
+  refundForm.refundMode = 1;
   refundForm.refundAmount = undefined;
   refundForm.reason = '';
-  refundForm.restoreStock = false;
+  refundItems.value = [];
 };
 
 // 确认退款
@@ -415,34 +534,34 @@ const confirmRefund = async () => {
   const orderNo = currentOrder.value?.orderNo;
   if (!orderNo) return;
 
-  if (!refundForm.fullRefund) {
-    const amount = Number(refundForm.refundAmount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      ElMessage({
-        type: 'warning',
-        message: $t('global.order.pleaseEnterRefundAmount'),
-      });
-      return;
-    }
-    if (amount > remainRefundAmount.value) {
-      ElMessage({
-        type: 'warning',
-        message: $t('global.order.refundAmountInvalid'),
-      });
-      return;
-    }
+  const amount = Number(refundForm.refundAmount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > remainRefundAmount.value) {
+    ElMessage({
+      type: 'warning',
+      message: $t('global.order.refundAmountInvalid'),
+    });
+    return;
+  }
+  if (refundForm.refundMode === 2 && selectedReturnItems.value.length === 0) {
+    ElMessage({
+      type: 'warning',
+      message: $t('global.order.pleaseSelectReturnGoods'),
+    });
+    return;
   }
 
   refundSubmitting.value = true;
   try {
     const payload: Record<string, any> = {
       orderNo,
-      fullRefund: refundForm.fullRefund,
+      fullRefund: amount >= remainRefundAmount.value,
+      refundMode: refundForm.refundMode,
+      refundAmount: amount,
       reason: refundForm.reason || undefined,
-      restoreStock: refundForm.fullRefund ? true : refundForm.restoreStock,
+      restoreStock: refundForm.refundMode === 2,
     };
-    if (!refundForm.fullRefund) {
-      payload.refundAmount = Number(refundForm.refundAmount);
+    if (refundForm.refundMode === 2) {
+      payload.returnItems = selectedReturnItems.value;
     }
     const res = await refundMallOrderApi(payload);
     if (res.code === 200) {
@@ -489,9 +608,21 @@ onUnmounted(() => {
 
 <template>
   <div v-loading="isLoading" class="order-page pd5">
+    <StaffCheckout
+      :visible="staffCheckoutVisible"
+      @close="staffCheckoutVisible = false"
+      @success="getOrderList"
+    />
+    <template v-if="!staffCheckoutVisible">
     <el-card class="filter-card">
       <!-- 头部搜索框 -->
-      <Filter :form-config="formConfig" @search="search" @reset="reset" />
+      <Filter :form-config="formConfig" @search="search" @reset="reset">
+        <template #extra>
+          <el-button type="primary" :icon="Plus" @click="staffCheckoutVisible = true">
+            {{ $t('global.order.staffCheckout') }}
+          </el-button>
+        </template>
+      </Filter>
     </el-card>
     <el-card class="table-box mgt5">
       <!-- 表格 -->
@@ -504,11 +635,12 @@ onUnmounted(() => {
         @handle-size-change="handleSizeChange"
       />
     </el-card>
+    </template>
 
-    <!-- 查看商品弹窗 -->
+    <!-- 订单详情弹窗 -->
     <el-dialog
       v-model="productVisible"
-      :title="$t('global.order.productList')"
+      :title="$t('global.btn.detail')"
       width="720px"
       :append-to-body="true"
       :close-on-click-modal="false"
@@ -519,6 +651,17 @@ onUnmounted(() => {
       </div>
       <div v-if="productDiscountDesc" class="product-order-no">
         {{ $t('global.order.discountDesc') }}：{{ productDiscountDesc }}
+      </div>
+      <div v-if="detailCodFlag === 1" class="cod-pay-qr">
+        <div class="cod-pay-qr-title">{{ $t('global.order.codPayQr') }}</div>
+        <el-image
+          v-if="detailPayQrUrl"
+          :src="resolveFileUrl(detailPayQrUrl)"
+          :preview-src-list="[resolveFileUrl(detailPayQrUrl)]"
+          fit="contain"
+          class="cod-pay-qr-img"
+        />
+        <div v-else class="cod-pay-qr-empty">{{ $t('global.order.codPayQrMissing') }}</div>
       </div>
       <el-table
         v-loading="productLoading"
@@ -548,7 +691,7 @@ onUnmounted(() => {
           min-width="160"
         >
           <template #default="{ row }">
-            <CellClamp :text="row.productName" />
+            <CellClamp :text="row.redeemItemId ? `【兑奖】${row.productName || ''}` : row.productName" />
           </template>
         </el-table-column>
         <el-table-column
@@ -573,7 +716,7 @@ onUnmounted(() => {
     <el-dialog
       v-model="refundVisible"
       :title="$t('global.btn.refund')"
-      width="460px"
+      width="760px"
       :append-to-body="true"
       :close-on-click-modal="false"
       @close="closeRefundDialog"
@@ -589,12 +732,12 @@ onUnmounted(() => {
           <span class="remain-amount">{{ remainRefundAmount }}</span>
         </el-form-item>
         <el-form-item :label="$t('global.order.refundType')">
-          <el-radio-group v-model="refundForm.fullRefund">
-            <el-radio :value="true">
-              {{ $t('global.order.fullRefundType') }}
+          <el-radio-group v-model="refundForm.refundMode">
+            <el-radio :value="1">
+              {{ $t('global.order.refundOnly') }}
             </el-radio>
-            <el-radio :value="false">
-              {{ $t('global.order.partialRefundType') }}
+            <el-radio :value="2">
+              {{ $t('global.order.returnRefund') }}
             </el-radio>
           </el-radio-group>
         </el-form-item>
@@ -605,24 +748,43 @@ onUnmounted(() => {
             :max="remainRefundAmount"
             :precision="2"
             :step="0.01"
-            :disabled="refundForm.fullRefund"
             controls-position="right"
             style="width: 200px"
           />
         </el-form-item>
-        <el-form-item v-if="!refundForm.fullRefund" label="退货回库">
-          <el-checkbox v-model="refundForm.restoreStock">
-            商品已退回，按本单数量回库
-          </el-checkbox>
-        </el-form-item>
-        <el-form-item v-else label="退货回库">
-          <span>全额退款会按本单数量回库</span>
-        </el-form-item>
-        <el-form-item
-          v-if="Number(currentOrder.stockRestored) === 1"
-          label="回库状态"
-        >
-          <span>该订单库存已经回过，本次不会重复回库</span>
+        <el-form-item v-if="refundForm.refundMode === 2" :label="$t('global.order.returnGoods')">
+          <div class="return-goods">
+            <el-button link type="primary" @click="selectAllReturn">
+              {{ $t('global.order.selectAllReturn') }}
+            </el-button>
+            <el-table :data="refundItems" size="small" border>
+              <el-table-column width="48">
+                <template #default="{ row }">
+                  <el-checkbox v-model="row.checked" :disabled="Number(row.remainReturnQty) <= 0" />
+                </template>
+              </el-table-column>
+              <el-table-column :label="$t('global.order.productName')">
+                <template #default="{ row }">
+                  {{ row.redeemItemId ? `【兑奖】${row.productName || ''}` : row.productName }}
+                </template>
+              </el-table-column>
+              <el-table-column prop="spec" :label="$t('global.salesReport.spec')" width="90" />
+              <el-table-column prop="quantity" :label="$t('global.order.quantity')" width="70" />
+              <el-table-column prop="remainReturnQty" :label="$t('global.order.remainReturnQty')" width="90" />
+              <el-table-column :label="$t('global.order.returnQty')" width="140">
+                <template #default="{ row }">
+                  <el-input-number
+                    v-model="row.returnQty"
+                    :min="1"
+                    :max="Number(row.remainReturnQty) || 1"
+                    :disabled="!row.checked || Number(row.remainReturnQty) <= 0"
+                    controls-position="right"
+                    style="width: 110px"
+                  />
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
         </el-form-item>
         <el-form-item :label="$t('global.order.refundReason')">
           <el-input
@@ -652,6 +814,14 @@ onUnmounted(() => {
 <style lang="scss" scoped>
 @use "#/styles/style.scss" as *;
 
+.order-page {
+  min-height: 0;
+}
+
+.return-goods {
+  width: 100%;
+}
+
 .filter-card {
   flex-shrink: 0;
 }
@@ -677,6 +847,24 @@ onUnmounted(() => {
 .product-order-no {
   margin-bottom: 12px;
   color: var(--el-text-color-regular);
+}
+
+.cod-pay-qr {
+  margin-bottom: 16px;
+}
+
+.cod-pay-qr-title {
+  margin-bottom: 8px;
+  color: var(--el-text-color-regular);
+}
+
+.cod-pay-qr-img {
+  width: 160px;
+  height: 160px;
+}
+
+.cod-pay-qr-empty {
+  color: var(--el-text-color-secondary);
 }
 
 .remain-amount {

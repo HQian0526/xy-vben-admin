@@ -6,6 +6,12 @@ export async function getMallRedeemListApi(param: any) {
   });
 }
 
+export async function getMallCheckoutRedeemListApi(param: any) {
+  return requestClient.get('/mallRedeem/findCheckoutRedeem', {
+    params: param,
+  });
+}
+
 export async function addMallRedeemApi(data: any) {
   return requestClient.post('/mallRedeem/addMallRedeem', data);
 }
@@ -28,4 +34,8 @@ export async function getMallRedeemApplyListApi(param: any) {
 
 export async function confirmMallRedeemApplyApi(data: any) {
   return requestClient.post('/mallRedeem/confirmRedeemApply', data);
+}
+
+export async function rejectMallRedeemApplyApi(data: any) {
+  return requestClient.post('/mallRedeem/rejectRedeemApply', data);
 }

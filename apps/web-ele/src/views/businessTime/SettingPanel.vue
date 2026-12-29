@@ -33,8 +33,10 @@ const endTime = ref('23:00')
 const statusSubmitting = ref(false)
 const hoursSubmitting = ref(false)
 const feeSubmitting = ref(false)
+const minOrderSubmitting = ref(false)
 const noticeSubmitting = ref(false)
 const deliveryFee = ref(0)
+const minOrderAmount = ref(0)
 const homeNotice = ref('')
 const localStore = reactive<Record<string, any>>({})
 
@@ -85,6 +87,8 @@ function applyStore(store: Record<string, any>) {
   Object.assign(localStore, store || {})
   const fee = Number(store?.deliveryFee)
   deliveryFee.value = Number.isFinite(fee) && fee >= 0 ? fee : 0
+  const minAmount = Number(store?.minOrderAmount)
+  minOrderAmount.value = Number.isFinite(minAmount) && minAmount >= 0 ? minAmount : 0
   homeNotice.value = String(store?.homeNotice || '')
   const hours = parseBusinessHours(store?.businessHours)
   const rule = (hours.rules || [])[0]
@@ -205,6 +209,37 @@ async function handleSaveHours() {
   }
 }
 
+async function handleSaveMinOrderAmount() {
+  if (minOrderSubmitting.value || !localStore.id) return
+  const amount = Number(minOrderAmount.value)
+  if (!Number.isFinite(amount) || amount < 0) {
+    ElMessage.warning($t('global.businessTime.minOrderAmountInvalid'))
+    return
+  }
+  minOrderSubmitting.value = true
+  try {
+    const res = await editStoreApi({
+      id: localStore.id,
+      minOrderAmount: Number(amount.toFixed(2)),
+    })
+    if (res.code === 200) {
+      applyStore({
+        ...localStore,
+        ...(res.data || {}),
+        minOrderAmount: Number(amount.toFixed(2)),
+      })
+      ElMessage.success($t('global.businessTime.minOrderAmountSaved'))
+      emit('updated', res.data)
+    } else {
+      ElMessage.error(res.msg || $t('global.message.error'))
+    }
+  } catch (error) {
+    console.log(error)
+  } finally {
+    minOrderSubmitting.value = false
+  }
+}
+
 async function handleSaveDeliveryFee() {
   if (feeSubmitting.value || !localStore.id || !showDeliveryFee.value) return
   const fee = Number(deliveryFee.value)
@@ -265,12 +300,14 @@ async function handleSaveHomeNotice() {
 <template>
   <div class="bt-panel">
     <div class="status-card">
-      <div class="status-label">{{ $t('global.businessTime.currentStatus') }}</div>
-      <div class="status-row">
-        <span class="status-dot" :class="`is-${openStatus}`"></span>
-        <span class="status-text" :class="`is-${openStatus}`">{{ statusLabel }}</span>
+      <div class="status-main">
+        <div class="status-label">{{ $t('global.businessTime.currentStatus') }}</div>
+        <div class="status-row">
+          <span class="status-dot" :class="`is-${openStatus}`"></span>
+          <span class="status-text" :class="`is-${openStatus}`">{{ statusLabel }}</span>
+        </div>
+        <div class="status-tip">{{ statusTip }}</div>
       </div>
-      <div class="status-tip">{{ statusTip }}</div>
       <el-button
         class="status-btn"
         :type="isOpenNow ? 'info' : 'success'"
@@ -286,8 +323,19 @@ async function handleSaveHomeNotice() {
     </div>
 
     <div class="hours-card">
-      <div class="hours-title">{{ $t('global.businessTime.title') }}</div>
-      <div class="hours-preview">{{ hoursPreview }}</div>
+      <div class="card-head">
+        <div>
+          <div class="hours-title">{{ $t('global.businessTime.title') }}</div>
+          <div class="hours-preview">{{ hoursPreview }}</div>
+        </div>
+        <el-button
+          type="primary"
+          :loading="hoursSubmitting"
+          @click="handleSaveHours"
+        >
+          {{ $t('global.businessTime.saveHours') }}
+        </el-button>
+      </div>
 
       <div class="preset-row">
         <el-button
@@ -346,59 +394,67 @@ async function handleSaveHomeNotice() {
           </div>
         </div>
       </template>
-
-      <div class="hours-save-wrap">
-        <el-button
-          class="hours-save"
-          type="primary"
-          :loading="hoursSubmitting"
-          @click="handleSaveHours"
-        >
-          {{ $t('global.businessTime.saveHours') }}
-        </el-button>
-      </div>
     </div>
 
-    <div v-if="showDeliveryFee" class="hours-card">
-      <div class="hours-title">{{ $t('global.businessTime.deliveryFee') }}</div>
-      <div class="hours-preview">{{ $t('global.businessTime.deliveryFeeTip') }}</div>
-      <div class="fee-row">
-        <el-input-number
-          v-model="deliveryFee"
-          :min="0"
-          :max="9999.99"
-          :precision="2"
-          :step="0.5"
-          controls-position="right"
-        />
-        <span class="fee-unit">元</span>
+    <div class="setting-grid">
+      <div class="hours-card">
+        <div class="card-head">
+          <div class="hours-title">{{ $t('global.businessTime.minOrderAmount') }}</div>
+          <el-button
+            type="primary"
+            :loading="minOrderSubmitting"
+            @click="handleSaveMinOrderAmount"
+          >
+            {{ $t('global.businessTime.saveMinOrderAmount') }}
+          </el-button>
+        </div>
+        <div class="hours-preview">{{ $t('global.businessTime.minOrderAmountTip') }}</div>
+        <div class="fee-row">
+          <el-input-number
+            v-model="minOrderAmount"
+            :min="0"
+            :max="99999.99"
+            :precision="2"
+            :step="1"
+            controls-position="right"
+          />
+          <span class="fee-unit">元</span>
+        </div>
       </div>
-      <div class="hours-save-wrap">
-        <el-button
-          class="hours-save"
-          type="primary"
-          :loading="feeSubmitting"
-          @click="handleSaveDeliveryFee"
-        >
-          {{ $t('global.businessTime.saveDeliveryFee') }}
-        </el-button>
+
+      <div v-if="showDeliveryFee" class="hours-card">
+        <div class="card-head">
+          <div class="hours-title">{{ $t('global.businessTime.deliveryFee') }}</div>
+          <el-button
+            type="primary"
+            :loading="feeSubmitting"
+            @click="handleSaveDeliveryFee"
+          >
+            {{ $t('global.businessTime.saveDeliveryFee') }}
+          </el-button>
+        </div>
+        <div class="hours-preview">{{ $t('global.businessTime.deliveryFeeTip') }}</div>
+        <div class="fee-row">
+          <el-input-number
+            v-model="deliveryFee"
+            :min="0"
+            :max="9999.99"
+            :precision="2"
+            :step="0.5"
+            controls-position="right"
+          />
+          <span class="fee-unit">元</span>
+        </div>
       </div>
     </div>
 
     <div class="hours-card">
-      <div class="hours-title">{{ $t('global.businessTime.homeNotice') }}</div>
-      <div class="hours-preview">{{ $t('global.businessTime.homeNoticeTip') }}</div>
-      <el-input
-        v-model="homeNotice"
-        type="textarea"
-        :rows="3"
-        maxlength="200"
-        show-word-limit
-        :placeholder="$t('global.businessTime.homeNoticePlaceholder')"
-      />
-      <div class="hours-save-wrap">
+      <div class="card-head">
+        <div>
+          <div class="hours-title">{{ $t('global.businessTime.homeNotice') }}</div>
+          <div class="hours-preview">{{ $t('global.businessTime.homeNoticeTip') }}</div>
+        </div>
         <el-button
-          class="hours-save"
           type="primary"
           :loading="noticeSubmitting"
           @click="handleSaveHomeNotice"
@@ -406,6 +462,15 @@ async function handleSaveHomeNotice() {
           {{ $t('global.businessTime.saveHomeNotice') }}
         </el-button>
       </div>
+      <el-input
+        v-model="homeNotice"
+        class="notice-input"
+        type="textarea"
+        :rows="2"
+        maxlength="200"
+        show-word-limit
+        :placeholder="$t('global.businessTime.homeNoticePlaceholder')"
+      />
     </div>
   </div>
 </template>
@@ -414,12 +479,12 @@ async function handleSaveHomeNotice() {
 .bt-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
 
 .status-card,
 .hours-card {
-  padding: 24px;
+  padding: 14px 16px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
   background: var(--el-bg-color);
@@ -427,25 +492,30 @@ async function handleSaveHomeNotice() {
 
 .status-card {
   display: flex;
-  flex-direction: column;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.status-main {
+  min-width: 0;
 }
 
 .status-label {
   color: var(--el-text-color-secondary);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .status-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 16px 0 8px;
+  margin: 4px 0 2px;
 }
 
 .status-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: #909399;
 }
@@ -459,7 +529,7 @@ async function handleSaveHomeNotice() {
 }
 
 .status-text {
-  font-size: 28px;
+  font-size: 20px;
   font-weight: 700;
   color: #666;
 }
@@ -475,41 +545,48 @@ async function handleSaveHomeNotice() {
 .status-tip {
   color: var(--el-text-color-secondary);
   font-size: 13px;
-  margin-bottom: 16px;
+  line-height: 1.4;
 }
 
 .status-btn {
-  min-width: 160px;
+  flex-shrink: 0;
+  min-width: 108px;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .hours-title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .hours-preview {
-  margin-top: 8px;
+  margin-top: 4px;
   color: #00a896;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .preset-row,
 .week-row {
-  margin-top: 16px;
+  margin-top: 10px;
 }
 
 .time-row {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 16px;
-  margin-top: 16px;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
 }
 
 .time-item {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -523,30 +600,28 @@ async function handleSaveHomeNotice() {
 }
 
 .time-item :deep(.el-date-editor) {
-  flex: 1;
   width: 130px;
-  min-width: 0;
 }
 
-.hours-save-wrap {
-  display: flex;
-  justify-content: center;
-  margin-top: 20px;
-}
-
-.hours-save {
-  min-width: 160px;
+.setting-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
 }
 
 .fee-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 16px;
+  margin-top: 10px;
 }
 
 .fee-unit {
   color: var(--el-text-color-secondary);
   font-size: 14px;
+}
+
+.notice-input {
+  margin-top: 10px;
 }
 </style>

@@ -77,12 +77,12 @@ const tableConfig = reactive({
       width: '240px',
       showOverflowTooltip: true,
     },
-    {
-      prop: 'storeName',
-      label: $t('global.contract.storeName'),
-      width: '140px',
-      showOverflowTooltip: true,
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.contract.storeName'),
+    //   width: '140px',
+    //   showOverflowTooltip: true,
+    // },
     {
       prop: 'partyTypeLabel',
       label: $t('global.contract.partyType'),

@@ -227,7 +227,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-loading="isLoading" class="pd5">
+  <div v-loading="isLoading" class="pd5 business-time-page">
     <template v-if="isAdmin">
       <el-card class="filter-card">
         <Filter :form-config="formConfig" @search="search" @reset="reset" />
@@ -244,6 +244,7 @@ onMounted(async () => {
       </el-card>
       <el-drawer
         v-model="drawerVisible"
+        class="bt-drawer xy-scroll"
         :title="editingStore.storeName || $t('global.businessTime.title')"
         size="560px"
         destroy-on-close
@@ -256,7 +257,8 @@ onMounted(async () => {
       </el-drawer>
     </template>
 
-    <el-card v-else>
+    <!-- 商户直接在本页改设置，内容会超过一屏，滚动放在卡片内部 -->
+    <el-card v-else class="setting-card xy-scroll">
       <el-empty
         v-if="!merchantStore"
         :description="$t('global.businessTime.noStore')"
@@ -275,5 +277,32 @@ onMounted(async () => {
 
 .filter-card {
   flex-shrink: 0;
+}
+
+.business-time-page {
+  min-height: 0;
+}
+
+.setting-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+
+  :deep(.el-card__body) {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+}
+</style>
+
+<style lang="scss">
+.bt-drawer .el-drawer__body {
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 </style>

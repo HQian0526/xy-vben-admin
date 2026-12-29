@@ -240,7 +240,7 @@ onMounted(async () => {
 
 <template>
   <div v-loading="loading" class="pd5 intro-page">
-    <el-card class="intro-card">
+    <el-card class="intro-card xy-scroll">
       <el-alert
         :title="$t('global.storeIntro.tip')"
         type="info"

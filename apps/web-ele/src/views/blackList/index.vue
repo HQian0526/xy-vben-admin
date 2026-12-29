@@ -40,10 +40,10 @@ const tableConfig = reactive({
       prop: 'realName',
       label: $t('global.blackList.realName'),
     },
-    {
-      prop: 'storeName',
-      label: $t('global.blackList.storeName'),
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.blackList.storeName'),
+    // },
     {
       prop: 'remark',
       label: $t('global.blackList.remark'),

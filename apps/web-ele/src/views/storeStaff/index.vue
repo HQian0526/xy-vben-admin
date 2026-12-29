@@ -43,11 +43,11 @@ const tableConfig = reactive({
       prop: 'phone',
       label: $t('global.storeStaff.phone'),
     },
-    {
-      prop: 'storeName',
-      label: $t('global.storeStaff.storeName'),
-      filter: (value: any) => value || '—',
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.storeStaff.storeName'),
+    //   filter: (value: any) => value || '—',
+    // },
     // {
     //   prop: 'status',
     //   type: 'tag',
@@ -140,8 +140,13 @@ const editConfig = computed(() => {
     name: 'phone',
     type: 'input',
     span: 24,
-    readonly: isEdit.value,
     placeholder: $t('global.storeStaff.phonePlaceholder'),
+  });
+  fields.unshift({
+    label: $t('global.storeStaff.realName'),
+    name: 'realName',
+    type: 'input',
+    span: 24,
   });
   // if (isEdit.value) {
   //   fields.push({
@@ -161,21 +166,32 @@ const editConfig = computed(() => {
   return fields;
 });
 const editRules = computed(() => {
-  const rules: Record<string, any> = {};
-  if (!isEdit.value) {
-    rules.phone = [
+  const rules: Record<string, any> = {
+    realName: [
       {
         required: true,
-        message: $t('global.storeStaff.phone') + $t('global.required'),
+        message: $t('global.storeStaff.realName') + $t('global.required'),
         trigger: 'blur',
       },
+    ],
+    phone: [
       {
-        pattern: /^1[3-9]\d{9}$/,
-        message: $t('global.storeStaff.phone') + $t('global.errorFormat'),
+        validator: (_rule: any, value: string, callback: (error?: Error) => void) => {
+          const phone = String(value || '').trim();
+          if (!phone) {
+            callback();
+            return;
+          }
+          if (!/^1[3-9]\d{9}$/.test(phone)) {
+            callback(new Error($t('global.storeStaff.phone') + $t('global.errorFormat')));
+            return;
+          }
+          callback();
+        },
         trigger: 'blur',
       },
-    ];
-  }
+    ],
+  };
   return rules;
 });
 
@@ -245,6 +261,8 @@ const confirmDialog = async (_title: string, data: any) => {
     if (isEdit.value) {
       const res = await editStoreStaffApi({
         id: formInfo.value && (formInfo.value as any).id,
+        realName: data.realName,
+        phone: data.phone,
         remark: data.remark,
       });
       if (res.code === 200) {
@@ -257,6 +275,7 @@ const confirmDialog = async (_title: string, data: any) => {
       return;
     }
     const payload: Record<string, any> = {
+      realName: data.realName,
       phone: data.phone,
       remark: data.remark,
     };
@@ -293,7 +312,8 @@ const handleEdit = (row: any) => {
   formTitle.value = $t('global.btn.edit');
   formInfo.value = {
     id: row.id,
-    phone: row.phone,
+    realName: row.realName || '',
+    phone: row.phone || '',
     status: Number(row.status) === 1 ? 1 : 0,
     remark: row.remark || '',
   };

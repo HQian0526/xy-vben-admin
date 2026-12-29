@@ -55,10 +55,10 @@ const tableConfig = reactive({
       label: $t('global.financeLedger.status'),
       width: '120px',
     },
-    {
-      prop: 'storeName',
-      label: $t('global.financeLedger.storeName'),
-    },
+    // {
+    //   prop: 'storeName',
+    //   label: $t('global.financeLedger.storeName'),
+    // },
   ],
 });
 const list = reactive([]);
