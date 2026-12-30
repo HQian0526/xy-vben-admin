@@ -18,9 +18,38 @@ export async function getMallOrderDetailApi(orderNo: string) {
   });
 }
 
+/** 商家或业务员调整订单商品 */
+export async function adjustMallOrderItemsApi(data: {
+  orderNo: string;
+  items: Array<{
+    productId: string | number;
+    quantity: number;
+    saleUnit?: string;
+    redeemItemId?: string | number;
+    price?: number;
+  }>;
+}) {
+  return requestClient.post('/mallOrder/adjustItems', data);
+}
+
+/** 查看订单时确认线下已收款 */
+export async function collectMallOrderPaidApi(data: { orderNo: string; payMethod: string }) {
+  return requestClient.post('/mallOrder/offlineCollect', data);
+}
+
 /** 业务开单按电话精确匹配本店顾客 */
 export async function matchStaffCustomerApi(param: { phone: string; storeId?: string | number }) {
   return requestClient.get('/mallOrder/staffMatchCustomer', {
+    params: param,
+  });
+}
+
+/** 业务开单按客户名称联想本店顾客 */
+export async function suggestStaffCustomerApi(param: {
+  customerName: string;
+  storeId?: string | number;
+}) {
+  return requestClient.get('/mallOrder/staffSuggestCustomer', {
     params: param,
   });
 }

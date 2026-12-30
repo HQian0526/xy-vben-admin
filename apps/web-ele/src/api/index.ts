@@ -3,6 +3,7 @@ export * from './blackList';
 export * from './contract';
 export * from './core';
 export * from './customer';
+export * from './catalogAccess';
 export * from './dashboard';
 export * from './coupon';
 export * from './growth';

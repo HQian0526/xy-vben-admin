@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
 
 import {
   confirmMallRedeemApplyApi,
@@ -21,6 +21,13 @@ const pageInfo = reactive({
 });
 const searchParams = ref<Record<string, any>>({});
 const list = reactive<any[]>([]);
+const auditVisible = ref(false);
+const auditSubmitting = ref(false);
+const auditRow = ref<Record<string, any>>({});
+const auditForm = reactive({
+  quantity: 1,
+  rejectReason: '',
+});
 
 const statusMap: Record<number, string> = {
   0: $t('global.redeemRecord.pending'),
@@ -32,6 +39,18 @@ function ruleText(row: any) {
   const costName = row?.costName || '瓶盖';
   return `${row?.costQty ?? '-'}个${costName}兑${row?.rewardQty ?? 1}件`;
 }
+
+function calcCostTotal(row: any, quantity: number) {
+  const qty = Math.max(1, Number(quantity) || 1);
+  const costQty = Number(row?.costQty || 0);
+  const rewardQty = Number(row?.rewardQty || 1) || 1;
+  return Math.floor((costQty * qty) / rewardQty);
+}
+
+const auditCostTotalText = computed(() => {
+  const costName = auditRow.value?.costName || '瓶盖';
+  return `${calcCostTotal(auditRow.value, auditForm.quantity)}个${costName}`;
+});
 
 const tableConfig = reactive({
   list: [
@@ -45,7 +64,12 @@ const tableConfig = reactive({
     },
     { prop: 'productName', label: $t('global.redeem.product') },
     { prop: 'ruleText', label: $t('global.redeem.ruleText'), width: '160px' },
-    { prop: 'quantity', label: $t('global.order.quantity'), width: '80px' },
+    {
+      prop: 'quantity',
+      label: $t('global.order.quantity'),
+      width: '80px',
+      cellMode: 'nowrap',
+    },
     {
       prop: 'costTotalText',
       label: $t('global.redeemRecord.costTotal'),
@@ -75,16 +99,11 @@ const tableConfig = reactive({
       prop: 'operation',
       label: $t('global.operation'),
       fixed: 'right',
-      width: '220px',
+      width: '100px',
       operations: [
         {
-          type: 'success',
-          label: $t('global.redeemRecord.confirm'),
-          isShow: (item: any) => Number(item.status) === 0,
-        },
-        {
-          type: 'warning',
-          label: $t('global.redeemRecord.reject'),
+          type: 'primary',
+          label: $t('global.redeemRecord.audit'),
           isShow: (item: any) => Number(item.status) === 0,
         },
       ],
@@ -150,73 +169,72 @@ const handleSizeChange = (pageSize: number) => {
 };
 
 const handleClick = (row: any, label: string) => {
-  if (label === $t('global.redeemRecord.confirm')) {
-    handleConfirm(row);
-  }
-  if (label === $t('global.redeemRecord.reject')) {
-    handleReject(row);
+  if (label === $t('global.redeemRecord.audit')) {
+    openAudit(row);
   }
 };
 
-const handleConfirm = async (row: any) => {
-  try {
-    await ElMessageBox.confirm(
-      $t('global.redeemRecord.confirmTip'),
-      $t('global.tip'),
-      { type: 'warning' },
-    );
-  } catch {
+const openAudit = (row: any) => {
+  auditRow.value = { ...row };
+  auditForm.quantity = Math.max(1, Number(row?.quantity) || 1);
+  auditForm.rejectReason = '';
+  auditVisible.value = true;
+};
+
+const closeAudit = () => {
+  auditVisible.value = false;
+  auditSubmitting.value = false;
+};
+
+const handleConfirm = async () => {
+  const quantity = Number(auditForm.quantity);
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    ElMessage.warning($t('global.redeemRecord.quantityInvalid'));
     return;
   }
+  auditSubmitting.value = true;
   try {
-    const res = await confirmMallRedeemApplyApi({ id: row.id });
+    const res = await confirmMallRedeemApplyApi({
+      id: auditRow.value.id,
+      quantity,
+    });
     if (res.code === 200) {
       ElMessage.success($t('global.redeemRecord.confirmSuccess'));
+      closeAudit();
       getList();
     } else {
       ElMessage.error(res.msg || $t('global.message.error'));
     }
   } catch (error) {
     console.log(error);
+  } finally {
+    auditSubmitting.value = false;
   }
 };
 
-const handleReject = async (row: any) => {
-  let reason = '';
-  try {
-    const result = await ElMessageBox.prompt(
-      $t('global.redeemRecord.rejectTip'),
-      $t('global.redeemRecord.reject'),
-      {
-        confirmButtonText: $t('global.btn.confirm'),
-        cancelButtonText: $t('global.btn.cancel'),
-        inputPlaceholder: $t('global.redeemRecord.rejectPlaceholder'),
-        inputPattern: /\S+/,
-        inputErrorMessage: $t('global.redeemRecord.rejectRequired'),
-        type: 'warning',
-      },
-    );
-    reason = String(result.value || '').trim();
-  } catch {
-    return;
-  }
+const handleReject = async () => {
+  const reason = String(auditForm.rejectReason || '').trim();
   if (!reason) {
     ElMessage.warning($t('global.redeemRecord.rejectRequired'));
     return;
   }
+  auditSubmitting.value = true;
   try {
     const res = await rejectMallRedeemApplyApi({
-      id: row.id,
+      id: auditRow.value.id,
       rejectReason: reason,
     });
     if (res.code === 200) {
       ElMessage.success($t('global.redeemRecord.rejectSuccess'));
+      closeAudit();
       getList();
     } else {
       ElMessage.error(res.msg || $t('global.message.error'));
     }
   } catch (error) {
     console.log(error);
+  } finally {
+    auditSubmitting.value = false;
   }
 };
 
@@ -280,6 +298,67 @@ onMounted(async () => {
         @handle-size-change="handleSizeChange"
       />
     </el-card>
+    <el-dialog
+      v-model="auditVisible"
+      :title="$t('global.redeemRecord.audit')"
+      width="520px"
+      :append-to-body="true"
+      :close-on-click-modal="false"
+      @close="closeAudit"
+    >
+      <el-form label-width="120px">
+        <el-form-item :label="$t('global.redeem.product')">
+          {{ auditRow.productName || '--' }}
+        </el-form-item>
+        <el-form-item :label="$t('global.redeem.ruleText')">
+          {{ ruleText(auditRow) }}
+        </el-form-item>
+        <el-form-item :label="$t('global.redeemRecord.applyQuantity')">
+          {{ auditRow.quantity ?? '--' }}
+        </el-form-item>
+        <el-form-item :label="$t('global.redeemRecord.finalQuantity')">
+          <el-input-number
+            v-model="auditForm.quantity"
+            :min="1"
+            :step="1"
+            :precision="0"
+            controls-position="right"
+          />
+        </el-form-item>
+        <el-form-item :label="$t('global.redeemRecord.costTotal')">
+          {{ auditCostTotalText }}
+        </el-form-item>
+        <el-form-item :label="$t('global.redeemRecord.rejectReason')">
+          <el-input
+            v-model="auditForm.rejectReason"
+            type="textarea"
+            :rows="3"
+            maxlength="255"
+            show-word-limit
+            :placeholder="$t('global.redeemRecord.rejectPlaceholder')"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="closeAudit">
+          {{ $t('global.btn.cancel') }}
+        </el-button>
+        <el-button
+          type="warning"
+          :loading="auditSubmitting"
+          @click="handleReject"
+        >
+          {{ $t('global.redeemRecord.reject') }}
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="auditSubmitting"
+          @click="handleConfirm"
+        >
+          {{ $t('global.redeemRecord.confirmRedeem') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

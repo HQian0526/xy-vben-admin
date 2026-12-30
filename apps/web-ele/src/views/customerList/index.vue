@@ -4,11 +4,12 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 
-import { Download, Upload } from '@element-plus/icons-vue';
+import { Download, Plus, Upload } from '@element-plus/icons-vue';
 import { useUserStore } from '@vben/stores';
 import { ElLoading, ElMessage, ElMessageBox } from 'element-plus';
 
 import {
+  addCustomerApi,
   addStoreBlacklistApi,
   assistStoreMemberRechargeApi,
   downloadCustomerImportTemplateApi,
@@ -16,6 +17,7 @@ import {
   getStoreStaffListApi,
   importCustomersApi,
   listCustomerRegionApi,
+  matchCustomerPhoneApi,
   updateCustomerProfileApi,
   updateStoreMemberStatusApi,
   verifyStoreMemberDebitApi,
@@ -25,11 +27,13 @@ import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
 import { ensurePcStoreId, pcStoreId } from '#/store';
+import { loadStoreRechargeEnabled } from '#/utils/storeRecharge';
 
 const userStore = useUserStore();
 const isAdmin = computed(
   () => Number(userStore.userInfo?.identityType) === 3,
 );
+const rechargeEnabled = ref(false);
 
 const isLoading = ref(false);
 const total = ref(10);
@@ -38,8 +42,8 @@ const pageInfo = reactive({
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
-const tableConfig = reactive({
-  list: [
+const tableColumns = [
+
     {
       prop: 'realName',
       label: $t('global.customerList.realName'),
@@ -137,12 +141,14 @@ const tableConfig = reactive({
         {
           type: 'success',
           label: $t('global.customerList.recharge'),
-          isShow: (row: any) => Number(row.importedOnly) !== 1,
+          isShow: (row: any) =>
+            rechargeEnabled.value && Number(row.importedOnly) !== 1,
         },
         {
           type: 'warning',
           label: $t('global.customerList.verify'),
-          isShow: (row: any) => Number(row.importedOnly) !== 1,
+          isShow: (row: any) =>
+            rechargeEnabled.value && Number(row.importedOnly) !== 1,
         },
         {
           type: 'danger',
@@ -151,8 +157,15 @@ const tableConfig = reactive({
         },
       ],
     },
-  ],
-});
+];
+const tableConfig = computed(() => ({
+  list: tableColumns.filter((col) => {
+    if (col.prop === 'isMember' || col.prop === 'memberBalance') {
+      return rechargeEnabled.value;
+    }
+    return true;
+  }),
+}));
 const list = reactive([]);
 const itemVisible = ref(false);
 const formTitle = ref($t('global.btn.edit'));
@@ -194,7 +207,7 @@ const editConfig = computed(() => {
       options: salesmanOptions.value,
     },
   ];
-  if (Number(formInfo.value?.importedOnly) !== 1) {
+  if (rechargeEnabled.value && Number(formInfo.value?.importedOnly) !== 1) {
     fields.push({
       label: $t('global.customerList.memberStatus'),
       name: 'isMember',
@@ -223,10 +236,31 @@ const formConfig = reactive({
   list: [
     {
       type: 'input',
+      prop: 'customerName',
+      label: $t('global.customerList.customerName'),
+      value: '',
+      placeholder: `${$t('global.pleaseEnter')}${$t('global.customerList.customerName')}`,
+    },
+    {
+      type: 'input',
+      prop: 'contactName',
+      label: $t('global.customerList.contactName'),
+      value: '',
+      placeholder: `${$t('global.pleaseEnter')}${$t('global.customerList.contactName')}`,
+    },
+    {
+      type: 'input',
       prop: 'phone',
       label: $t('global.customerList.phone'),
       value: '',
       placeholder: `${$t('global.pleaseEnter')}${$t('global.customerList.phone')}`,
+    },
+    {
+      type: 'input',
+      prop: 'regionName',
+      label: $t('global.customerList.regionName'),
+      value: '',
+      placeholder: `${$t('global.pleaseEnter')}${$t('global.customerList.regionName')}`,
     },
   ],
 });
@@ -453,7 +487,11 @@ const confirmDialog = async (_title: string, data: any) => {
   } else if (pcStoreId()) {
     profilePayload.storeId = pcStoreId();
   }
-  if (Number(data.importedOnly) !== 1 && Number(data.isMember) === 0) {
+  if (
+    rechargeEnabled.value &&
+    Number(data.importedOnly) !== 1 &&
+    Number(data.isMember) === 0
+  ) {
     try {
       await ElMessageBox.confirm(
         $t('global.customerList.confirmDemoteChain'),
@@ -470,7 +508,7 @@ const confirmDialog = async (_title: string, data: any) => {
       ElMessage.error(profileRes.msg || profileRes.message || $t('global.message.error'));
       return;
     }
-    if (Number(data.importedOnly) !== 1) {
+    if (rechargeEnabled.value && Number(data.importedOnly) !== 1) {
       const payload: Record<string, any> = {
         userId: data.userId,
         isMember: Number(data.isMember) === 1 ? 1 : 0,
@@ -567,6 +605,123 @@ const getCustomerList = async () => {
   } catch (error) {
     isLoading.value = false;
     console.log(error);
+  }
+};
+
+const addVisible = ref(false);
+const addSaving = ref(false);
+const addForm = reactive({
+  customerName: '',
+  contactName: '',
+  phone: '',
+  regionId: '',
+  customerAddress: '',
+  salesmanId: '',
+});
+const duplicateCustomers = ref<Array<Record<string, any>>>([]);
+
+const resetAddForm = () => {
+  addForm.customerName = '';
+  addForm.contactName = '';
+  addForm.phone = '';
+  addForm.regionId = '';
+  addForm.customerAddress = '';
+  addForm.salesmanId = '';
+  duplicateCustomers.value = [];
+};
+
+const digitsPhone = (value: string) => String(value || '').replace(/\D/g, '');
+
+const isValidMobile = (value: string) => /^1[3-9]\d{9}$/.test(digitsPhone(value));
+
+const openAdd = async () => {
+  if (!pcStoreId()) {
+    ElMessage.warning($t('global.customerList.selectStore'));
+    return;
+  }
+  resetAddForm();
+  await loadRegionAndStaff();
+  addVisible.value = true;
+};
+
+const lookupDuplicatePhone = async () => {
+  const phone = digitsPhone(addForm.phone);
+  if (!isValidMobile(phone)) {
+    duplicateCustomers.value = [];
+    return [];
+  }
+  const storeId = pcStoreId();
+  const res = await matchCustomerPhoneApi({
+    phone,
+    storeId: storeId || undefined,
+  });
+  const rows = res.code === 200 && Array.isArray(res.data) ? res.data : [];
+  duplicateCustomers.value = rows;
+  return rows;
+};
+
+const onAddPhoneBlur = async () => {
+  if (!String(addForm.phone || '').trim()) {
+    duplicateCustomers.value = [];
+    return;
+  }
+  if (!isValidMobile(addForm.phone)) {
+    duplicateCustomers.value = [];
+    return;
+  }
+  try {
+    const rows = await lookupDuplicatePhone();
+    if (rows.length) {
+      ElMessage.warning($t('global.customerList.phoneDuplicate'));
+    }
+  } catch {
+    // 错误已由请求拦截器提示
+  }
+};
+
+const confirmAdd = async () => {
+  const customerName = String(addForm.customerName || '').trim();
+  if (!customerName) {
+    ElMessage.warning($t('global.customerList.customerNameRequired'));
+    return;
+  }
+  if (!isValidMobile(addForm.phone)) {
+    ElMessage.warning($t('global.customerList.phoneInvalid'));
+    return;
+  }
+  try {
+    addSaving.value = true;
+    const rows = await lookupDuplicatePhone();
+    if (rows.length) {
+      ElMessage.warning($t('global.customerList.phoneDuplicate'));
+      return;
+    }
+    const payload: Record<string, any> = {
+      customerName,
+      contactName: String(addForm.contactName || '').trim(),
+      phone: digitsPhone(addForm.phone),
+      customerAddress: String(addForm.customerAddress || '').trim(),
+    };
+    if (addForm.regionId) payload.regionId = addForm.regionId;
+    if (addForm.salesmanId) payload.salesmanId = addForm.salesmanId;
+    const storeId = pcStoreId();
+    if (storeId) payload.storeId = storeId;
+    const res = await addCustomerApi(payload);
+    if (res.code === 200) {
+      ElMessage.success($t('global.customerList.addSuccess'));
+      addVisible.value = false;
+      getCustomerList();
+    } else {
+      ElMessage.error(res.msg || res.message || $t('global.message.error'));
+    }
+  } catch {
+    try {
+      await lookupDuplicatePhone();
+    } catch {
+      // 重复信息刷新失败时仍保留当前弹窗
+    }
+  } finally {
+    addSaving.value = false;
   }
 };
 
@@ -703,6 +858,7 @@ const loadRegionAndStaff = async () => {
 
 onMounted(async () => {
   await ensurePcStoreId();
+  rechargeEnabled.value = await loadStoreRechargeEnabled();
   await loadRegionAndStaff();
   getCustomerList();
 });
@@ -714,7 +870,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-loading="isLoading" class="pd5">
-    <el-card>
+    <el-card class="filter-card">
       <Filter :form-config="formConfig" @search="search" @reset="reset">
         <template #extra>
           <el-button :icon="Download" @click="downloadTemplate">
@@ -722,6 +878,9 @@ onBeforeUnmount(() => {
           </el-button>
           <el-button type="primary" :icon="Upload" :loading="importing" @click="openImport">
             {{ $t('global.btn.import') }}
+          </el-button>
+          <el-button type="success" :icon="Plus" @click="openAdd">
+            {{ $t('global.btn.add') }}
           </el-button>
         </template>
       </Filter>
@@ -745,6 +904,101 @@ onBeforeUnmount(() => {
       @close="closeDialog"
       @confirm="confirmDialog"
     />
+
+    <el-dialog
+      v-model="addVisible"
+      :title="$t('global.customerList.addCustomer')"
+      width="640px"
+      :append-to-body="true"
+      :close-on-click-modal="false"
+    >
+      <el-form label-width="90px">
+        <el-form-item :label="$t('global.customerList.customerName')" required>
+          <el-input v-model="addForm.customerName" maxlength="64" clearable />
+        </el-form-item>
+        <el-form-item :label="$t('global.customerList.contactName')">
+          <el-input v-model="addForm.contactName" maxlength="64" clearable />
+        </el-form-item>
+        <el-form-item :label="$t('global.customerList.phone')" required>
+          <el-input
+            v-model="addForm.phone"
+            maxlength="20"
+            clearable
+            @blur="onAddPhoneBlur"
+          />
+        </el-form-item>
+        <el-form-item :label="$t('global.customerList.regionName')">
+          <el-select v-model="addForm.regionId" clearable filterable style="width: 100%">
+            <el-option
+              v-for="item in regionOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="$t('global.customerList.customerAddress')">
+          <el-input v-model="addForm.customerAddress" maxlength="200" clearable />
+        </el-form-item>
+        <el-form-item :label="$t('global.customerList.salesmanName')">
+          <el-select v-model="addForm.salesmanId" clearable filterable style="width: 100%">
+            <el-option
+              v-for="item in salesmanOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <div v-if="duplicateCustomers.length" class="duplicate-box">
+        <p class="duplicate-tip">{{ $t('global.customerList.phoneDuplicate') }}</p>
+        <el-table :data="duplicateCustomers" border max-height="240">
+          <el-table-column
+            prop="customerName"
+            :label="$t('global.customerList.customerName')"
+            min-width="120"
+          />
+          <el-table-column
+            prop="contactName"
+            :label="$t('global.customerList.contactName')"
+            min-width="100"
+          />
+          <el-table-column
+            prop="phone"
+            :label="$t('global.customerList.phone')"
+            width="130"
+          />
+          <el-table-column
+            prop="customerAddress"
+            :label="$t('global.customerList.customerAddress')"
+            min-width="160"
+          />
+          <el-table-column
+            :label="$t('global.customerList.memberStatus')"
+            width="100"
+          >
+            <template #default="{ row }">
+              {{
+                Number(row.blacklisted) === 1
+                  ? $t('global.customerList.blacklisted')
+                  : Number(row.importedOnly) === 1
+                    ? $t('global.customerList.imported')
+                    : $t('global.customerList.registered')
+              }}
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <template #footer>
+        <el-button @click="addVisible = false">
+          {{ $t('global.btn.cancel') }}
+        </el-button>
+        <el-button type="primary" :loading="addSaving" @click="confirmAdd">
+          {{ $t('global.btn.confirm') }}
+        </el-button>
+      </template>
+    </el-dialog>
 
     <!-- 帮顾客储值 -->
     <el-dialog
@@ -882,4 +1136,13 @@ onBeforeUnmount(() => {
 
 <style lang="scss" scoped>
 @use "#/styles/style.scss" as *;
+
+.duplicate-box {
+  margin-top: 8px;
+}
+
+.duplicate-tip {
+  margin: 0 0 8px;
+  color: var(--el-color-warning);
+}
 </style>

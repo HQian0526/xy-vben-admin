@@ -19,6 +19,7 @@ import ChangePasswordDialog from '#/layouts/change-password-dialog.vue';
 import GlobalStorePanel from '#/layouts/global-store-panel.vue';
 import OrderAlertToggle from '#/layouts/order-alert-toggle.vue';
 import { useStockAlertBadge } from '#/layouts/use-stock-alert-badge';
+import { useCatalogApplyBadge } from '#/layouts/use-catalog-apply-badge';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
 
@@ -57,6 +58,7 @@ const userStore = useUserStore();
 const authStore = useAuthStore();
 const accessStore = useAccessStore();
 useStockAlertBadge();
+useCatalogApplyBadge();
 const { destroyWatermark, updateWatermark } = useWatermark();
 const showDot = computed(() =>
   notifications.value.some((item) => !item.isRead),

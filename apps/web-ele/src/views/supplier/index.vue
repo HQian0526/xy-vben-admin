@@ -1,40 +1,49 @@
-<!-- 按门店维护供应商，支持导入和下载模板 -->
+<!-- 按门店维护供应商，到货入库和供货记录 -->
 <script lang="ts" setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 
-import { Download, Plus, Upload } from '@element-plus/icons-vue';
-import { ElLoading, ElMessage, ElMessageBox } from 'element-plus';
+import { Box, Plus } from '@element-plus/icons-vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
 
 import {
   addSupplierApi,
   deleteSupplierApi,
-  downloadSupplierImportTemplateApi,
   editSupplierApi,
+  getSupplierInboundDetailApi,
+  getSupplierInboundListApi,
   getSupplierListApi,
-  importSuppliersApi,
 } from '#/api';
 import Edit from '#/components/edit/index.vue';
 import Filter from '#/components/filter/index.vue';
 import Table from '#/components/table/index.vue';
 import { $t } from '#/locales';
 import { ensurePcStoreId, pcStoreId } from '#/store';
+import { formatDateTime } from '#/utils';
+
+import Arrival from './arrival.vue';
+import { openInboundPrint } from './printInbound';
 
 const isLoading = ref(false);
-const importing = ref(false);
-const importInputRef = ref<HTMLInputElement>();
-const importResultVisible = ref(false);
-const importResult = reactive({
-  successCount: 0,
-  failCount: 0,
-  failures: [] as Array<Record<string, any>>,
-});
-let importLoading: ReturnType<typeof ElLoading.service> | null = null;
 const total = ref(0);
 const pageInfo = reactive({
   pageNum: 1,
   pageSize: 10,
 });
 const searchParams = ref<Record<string, any>>({});
+const arrivalSupplier = ref<Record<string, any> | null>(null);
+const arrivalInboundId = ref('');
+const supplierPickerVisible = ref(false);
+const supplierPickerLoading = ref(false);
+const supplierPickerKeyword = ref('');
+const supplierPickerList = ref<any[]>([]);
+const supplierPickerTotal = ref(0);
+const supplierPickerPage = reactive({ pageNum: 1, pageSize: 10 });
+const recordsVisible = ref(false);
+const recordsSupplier = ref<Record<string, any> | null>(null);
+const recordsLoading = ref(false);
+const records = ref<any[]>([]);
+const recordsTotal = ref(0);
+const recordsPage = reactive({ pageNum: 1, pageSize: 10 });
 const tableConfig = reactive({
   list: [
     {
@@ -78,6 +87,11 @@ const tableConfig = reactive({
       label: $t('global.operation'),
       fixed: 'right',
       operations: [
+        {
+          type: 'primary',
+          label: $t('global.supplier.records'),
+          isShow: () => true,
+        },
         {
           type: 'primary',
           label: $t('global.btn.edit'),
@@ -133,11 +147,6 @@ const editRules = reactive({
   ],
 });
 
-const closeImportLoading = () => {
-  importLoading?.close();
-  importLoading = null;
-};
-
 const search = (form: any) => {
   searchParams.value = { ...form };
   pageInfo.pageNum = 1;
@@ -154,6 +163,10 @@ const reset = () => {
 };
 
 const handleClick = (row: any, label: string) => {
+  if (label === $t('global.supplier.records')) {
+    openRecords(row);
+    return;
+  }
   if (label === $t('global.btn.edit')) {
     formTitle.value = $t('global.btn.edit');
     formInfo.value = {
@@ -269,93 +282,92 @@ const getSupplierList = async () => {
   }
 };
 
-const saveBlob = async (blob: Blob, filename: string) => {
-  if (blob.type && blob.type.includes('json')) {
-    const text = await blob.text();
-    try {
-      const json = JSON.parse(text);
-      ElMessage.error(json.msg || $t('global.message.error'));
-    } catch {
-      ElMessage.error($t('global.message.error'));
-    }
+const loadRecords = async () => {
+  if (!recordsSupplier.value?.id) {
     return;
   }
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
-};
-
-const downloadTemplate = async () => {
+  recordsLoading.value = true;
   try {
-    const blob = await downloadSupplierImportTemplateApi();
-    await saveBlob(blob instanceof Blob ? blob : new Blob([blob]), '供应商导入模板.xlsx');
-  } catch (error) {
-    console.log(error);
+    const res = await getSupplierInboundListApi({
+      supplierId: recordsSupplier.value.id,
+      pageNum: recordsPage.pageNum,
+      pageSize: recordsPage.pageSize,
+    });
+    if (res.code === 200) {
+      records.value = res.data?.list || [];
+      recordsTotal.value = res.data?.total || 0;
+    } else {
+      ElMessage.error(res.msg || $t('global.message.searchError'));
+    }
+  } finally {
+    recordsLoading.value = false;
   }
 };
 
-const openImport = () => {
+const loadSupplierPicker = async () => {
+  const storeId = pcStoreId();
+  if (!storeId) {
+    supplierPickerList.value = [];
+    supplierPickerTotal.value = 0;
+    return;
+  }
+  supplierPickerLoading.value = true;
+  try {
+    const res = await getSupplierListApi({
+      storeId,
+      supplierName: supplierPickerKeyword.value.trim() || undefined,
+      pageNum: supplierPickerPage.pageNum,
+      pageSize: supplierPickerPage.pageSize,
+    });
+    if (res.code === 200) {
+      supplierPickerList.value = res.data?.list || [];
+      supplierPickerTotal.value = res.data?.total || 0;
+    } else {
+      ElMessage.error(res.msg || $t('global.message.searchError'));
+    }
+  } finally {
+    supplierPickerLoading.value = false;
+  }
+};
+
+const openArrival = () => {
   if (!pcStoreId()) {
     ElMessage.warning($t('global.supplier.selectStore'));
     return;
   }
-  importInputRef.value?.click();
+  supplierPickerKeyword.value = '';
+  supplierPickerPage.pageNum = 1;
+  supplierPickerVisible.value = true;
+  loadSupplierPicker();
 };
 
-const onImportFile = async (event: Event) => {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = '';
-  if (!file) return;
-  const name = file.name.toLowerCase();
-  if (!name.endsWith('.xlsx') && !name.endsWith('.xls')) {
-    ElMessage.warning('请上传xlsx或xls格式的Excel文件');
+const chooseArrivalSupplier = (row: any) => {
+  supplierPickerVisible.value = false;
+  arrivalInboundId.value = '';
+  arrivalSupplier.value = row;
+};
+
+const openRecords = (row: any) => {
+  recordsSupplier.value = row;
+  recordsPage.pageNum = 1;
+  recordsVisible.value = true;
+  loadRecords();
+};
+
+const editRecord = (row: any) => {
+  recordsVisible.value = false;
+  arrivalInboundId.value = String(row.id);
+  arrivalSupplier.value = recordsSupplier.value;
+};
+
+const printRecord = async (row: any) => {
+  const res = await getSupplierInboundDetailApi({ id: row.id });
+  if (res.code !== 200) {
+    ElMessage.error(res.msg || $t('global.message.error'));
     return;
   }
-  try {
-    await ElMessageBox.confirm(
-      $t('global.supplier.importConfirm', { name: file.name }),
-      $t('global.supplier.importTitle'),
-      { type: 'warning', confirmButtonText: '开始导入', cancelButtonText: '取消' },
-    );
-  } catch {
-    return;
-  }
-  importing.value = true;
-  importLoading = ElLoading.service({
-    lock: true,
-    fullscreen: true,
-    text: $t('global.supplier.importing'),
-    background: 'rgba(0, 0, 0, 0.45)',
-  });
-  try {
-    const payload: { file: File; storeId?: string } = { file };
-    const storeId = pcStoreId();
-    if (storeId) payload.storeId = String(storeId);
-    const res = await importSuppliersApi(payload);
-    if (res.code === 200) {
-      const data = res.data || {};
-      importResult.successCount = Number(data.successCount || 0);
-      importResult.failCount = Number(data.failCount || 0);
-      importResult.failures = data.failures || [];
-      getSupplierList();
-      if (importResult.failCount > 0) {
-        importResultVisible.value = true;
-        ElMessage.warning(res.msg || '部分数据导入失败');
-      } else {
-        ElMessage.success(res.msg || '导入成功');
-      }
-    } else {
-      ElMessage.error(res.msg || '导入失败');
-    }
-  } catch (error) {
-    console.log(error);
-  } finally {
-    importing.value = false;
-    closeImportLoading();
+  if (!openInboundPrint(res.data || {})) {
+    ElMessage.warning($t('global.order.printBlocked'));
   }
 };
 
@@ -363,22 +375,22 @@ onMounted(async () => {
   await ensurePcStoreId();
   getSupplierList();
 });
-
-onBeforeUnmount(() => {
-  closeImportLoading();
-});
 </script>
 
 <template>
-  <div v-loading="isLoading" class="pd5">
+  <Arrival
+    v-if="arrivalSupplier"
+    :supplier="arrivalSupplier"
+    :inbound-id="arrivalInboundId"
+    @close="arrivalSupplier = null; arrivalInboundId = ''"
+    @saved="getSupplierList"
+  />
+  <div v-else v-loading="isLoading" class="pd5">
     <el-card class="filter-card">
       <Filter :form-config="formConfig" @search="search" @reset="reset">
         <template #extra>
-          <el-button :icon="Download" @click="downloadTemplate">
-            {{ $t('global.supplier.downloadTemplate') }}
-          </el-button>
-          <el-button type="primary" :icon="Upload" :loading="importing" @click="openImport">
-            {{ $t('global.btn.import') }}
+          <el-button type="primary" :icon="Box" @click="openArrival">
+            {{ $t('global.supplier.arrival') }}
           </el-button>
           <el-button type="success" :icon="Plus" @click="handleAdd">
             {{ $t('global.btn.add') }}
@@ -406,33 +418,97 @@ onBeforeUnmount(() => {
       @close="closeDialog"
       @confirm="confirmDialog"
     />
-    <input
-      ref="importInputRef"
-      type="file"
-      accept=".xlsx,.xls"
-      style="display: none"
-      @change="onImportFile"
-    />
     <el-dialog
-      v-model="importResultVisible"
-      title="导入结果"
-      width="720px"
-      :close-on-click-modal="false"
+      v-model="supplierPickerVisible"
+      :title="$t('global.supplier.selectSupplier')"
+      width="760px"
     >
-      <p>成功 {{ importResult.successCount }} 条，失败 {{ importResult.failCount }} 条</p>
-      <el-table :data="importResult.failures" max-height="420" border>
-        <el-table-column prop="rowNum" label="行号" width="80" />
-        <el-table-column prop="supplierName" label="供应商名称" min-width="140" />
-        <el-table-column prop="phone" label="联系电话" min-width="130" />
-        <el-table-column prop="message" label="失败原因" min-width="220" />
+      <div class="picker-bar">
+        <el-input
+          v-model="supplierPickerKeyword"
+          :placeholder="$t('global.supplier.supplierName')"
+          clearable
+          @keyup.enter="supplierPickerPage.pageNum = 1; loadSupplierPicker()"
+        />
+        <el-button type="primary" @click="supplierPickerPage.pageNum = 1; loadSupplierPicker()">
+          {{ $t('global.btn.search') }}
+        </el-button>
+      </div>
+      <el-table v-loading="supplierPickerLoading" :data="supplierPickerList" border max-height="420">
+        <el-table-column prop="supplierName" :label="$t('global.supplier.supplierName')" min-width="160" />
+        <el-table-column prop="phone" :label="$t('global.supplier.phone')" width="140" />
+        <el-table-column prop="contactName" :label="$t('global.supplier.contactName')" width="120" />
+        <el-table-column :label="$t('global.operation')" width="90">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="chooseArrivalSupplier(row)">
+              {{ $t('global.select') }}
+            </el-button>
+          </template>
+        </el-table-column>
       </el-table>
-      <template #footer>
-        <el-button type="primary" @click="importResultVisible = false">知道了</el-button>
-      </template>
+      <div class="records-page">
+        <el-pagination
+          v-model:current-page="supplierPickerPage.pageNum"
+          :page-size="supplierPickerPage.pageSize"
+          :total="supplierPickerTotal"
+          layout="total, prev, pager, next"
+          @current-change="loadSupplierPicker"
+        />
+      </div>
+    </el-dialog>
+    <el-dialog
+      v-model="recordsVisible"
+      :title="`${$t('global.supplier.records')} · ${recordsSupplier?.supplierName || ''}`"
+      width="860px"
+    >
+      <el-table v-loading="recordsLoading" :data="records" border>
+        <el-table-column prop="inboundNo" :label="$t('global.supplier.inboundNo')" width="140" />
+        <el-table-column :label="$t('global.supplier.inboundTime')" width="180">
+          <template #default="{ row }">{{ formatDateTime(row.createdTime) }}</template>
+        </el-table-column>
+        <el-table-column prop="pieceTotal" :label="$t('global.supplier.pieceTotal')" width="90" />
+        <el-table-column prop="qtyTotal" :label="$t('global.supplier.qtyTotal')" width="90" />
+        <el-table-column :label="$t('global.supplier.amountTotal')" width="110">
+          <template #default="{ row }">{{ Number(row.amountTotal || 0).toFixed(2) }}</template>
+        </el-table-column>
+        <el-table-column prop="makerName" :label="$t('global.supplier.makerName')" min-width="100" />
+        <el-table-column :label="$t('global.operation')" width="140" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="editRecord(row)">
+              {{ $t('global.btn.edit') }}
+            </el-button>
+            <el-button link type="primary" @click="printRecord(row)">
+              {{ $t('global.supplier.print') }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div class="records-page">
+        <el-pagination
+          v-model:current-page="recordsPage.pageNum"
+          :page-size="recordsPage.pageSize"
+          :total="recordsTotal"
+          layout="total, prev, pager, next"
+          @current-change="loadRecords"
+        />
+      </div>
     </el-dialog>
   </div>
 </template>
 
 <style lang="scss" scoped>
 @use "#/styles/style.scss" as *;
+
+.picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.records-page {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
 </style>

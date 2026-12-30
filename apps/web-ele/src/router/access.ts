@@ -12,6 +12,10 @@ import { ElMessage } from 'element-plus';
 import { getAllMenusApi, getRoleList } from '#/api';
 import { BasicLayout, IFrameView } from '#/layouts';
 import { $t } from '#/locales';
+import {
+  filterRechargeMenus,
+  loadStoreRechargeEnabled,
+} from '#/utils/storeRecharge';
 
 const forbiddenComponent = () => import('#/views/_core/fallback/forbidden.vue');
 
@@ -40,8 +44,10 @@ async function generateAccess(options: GenerateMenuAndRoutesOptions) {
         if (res.code === 200) {
           // 再根据该用户的角色获取对应的菜单
           return getAllMenusApi({ roleIds: res.data.join(',') }).then(
-            (res: any) => {
-              return res.data;
+            async (menuRes: any) => {
+              const menus = menuRes.data || [];
+              const rechargeOn = await loadStoreRechargeEnabled();
+              return rechargeOn ? menus : filterRechargeMenus(menus);
             },
           );
         } else {

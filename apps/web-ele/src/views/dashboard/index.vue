@@ -36,6 +36,7 @@ interface Overview {
   yesterdayRecharge?: number;
   todayRechargeRate?: number;
   todayRefund?: number;
+  enableRecharge?: number;
   trend?: Array<{
     customers?: number;
     day?: string;
@@ -92,62 +93,69 @@ const heroTitle = computed(() => {
   return isAdmin.value ? '全平台经营概览' : '经营概览';
 });
 
-const kpis = computed(() => [
-  {
-    key: 'todaySales',
-    label: '今日销售额',
-    value: money(overview.value.todaySales),
-    prefix: '¥',
-    compare: `昨日 ¥${money(overview.value.yesterdaySales)}`,
-    rate: Number(overview.value.todaySalesRate || 0),
-    tone: 'teal',
-  },
-  {
-    key: 'monthSales',
-    label: '本月累计',
-    value: money(overview.value.monthSales),
-    prefix: '¥',
-    compare: `上月同期 ¥${money(overview.value.lastMonthSales)}`,
-    rate: Number(overview.value.monthSalesRate || 0),
-    tone: 'cyan',
-  },
-  {
-    key: 'todayOrders',
-    label: '今日订单',
-    value: String(overview.value.todayOrderCount || 0),
-    prefix: '',
-    compare: `昨日 ${overview.value.yesterdayOrderCount || 0} 单`,
-    rate: Number(overview.value.todayOrderRate || 0),
-    tone: 'indigo',
-  },
-  {
-    key: 'todayCustomers',
-    label: '今日顾客',
-    value: String(overview.value.todayCustomers || 0),
-    prefix: '',
-    compare: `昨日 ${overview.value.yesterdayCustomers || 0} 人`,
-    rate: Number(overview.value.todayCustomerRate || 0),
-    tone: 'amber',
-  },
-  {
-    key: 'todayNew',
-    label: '今日新客',
-    value: String(overview.value.todayNewCustomers || 0),
-    prefix: '',
-    compare: `昨日 ${overview.value.yesterdayNewCustomers || 0} 人`,
-    rate: Number(overview.value.todayNewCustomerRate || 0),
-    tone: 'rose',
-  },
-  {
-    key: 'todayRecharge',
-    label: '今日储值',
-    value: money(overview.value.todayRecharge),
-    prefix: '¥',
-    compare: `昨日 ¥${money(overview.value.yesterdayRecharge)}`,
-    rate: Number(overview.value.todayRechargeRate || 0),
-    tone: 'slate',
-  },
-]);
+const rechargeOn = computed(() => Number(overview.value.enableRecharge) === 1);
+
+const kpis = computed(() => {
+  const items = [
+    {
+      key: 'todaySales',
+      label: '今日销售额',
+      value: money(overview.value.todaySales),
+      prefix: '¥',
+      compare: `昨日 ¥${money(overview.value.yesterdaySales)}`,
+      rate: Number(overview.value.todaySalesRate || 0),
+      tone: 'teal',
+    },
+    {
+      key: 'monthSales',
+      label: '本月累计',
+      value: money(overview.value.monthSales),
+      prefix: '¥',
+      compare: `上月同期 ¥${money(overview.value.lastMonthSales)}`,
+      rate: Number(overview.value.monthSalesRate || 0),
+      tone: 'cyan',
+    },
+    {
+      key: 'todayOrders',
+      label: '今日订单',
+      value: String(overview.value.todayOrderCount || 0),
+      prefix: '',
+      compare: `昨日 ${overview.value.yesterdayOrderCount || 0} 单`,
+      rate: Number(overview.value.todayOrderRate || 0),
+      tone: 'indigo',
+    },
+    {
+      key: 'todayCustomers',
+      label: '今日顾客',
+      value: String(overview.value.todayCustomers || 0),
+      prefix: '',
+      compare: `昨日 ${overview.value.yesterdayCustomers || 0} 人`,
+      rate: Number(overview.value.todayCustomerRate || 0),
+      tone: 'amber',
+    },
+    {
+      key: 'todayNew',
+      label: '今日新客',
+      value: String(overview.value.todayNewCustomers || 0),
+      prefix: '',
+      compare: `昨日 ${overview.value.yesterdayNewCustomers || 0} 人`,
+      rate: Number(overview.value.todayNewCustomerRate || 0),
+      tone: 'rose',
+    },
+  ];
+  if (rechargeOn.value) {
+    items.push({
+      key: 'todayRecharge',
+      label: '今日储值',
+      value: money(overview.value.todayRecharge),
+      prefix: '¥',
+      compare: `昨日 ¥${money(overview.value.yesterdayRecharge)}`,
+      rate: Number(overview.value.todayRechargeRate || 0),
+      tone: 'slate',
+    });
+  }
+  return items;
+});
 
 function money(value: null | number | string | undefined) {
   const n = Number(value || 0);
@@ -362,7 +370,7 @@ watch(
         <p class="hello">{{ greeting }}{{ realName ? `，${realName}` : '' }}</p>
         <h1 class="title">{{ heroTitle }}</h1>
         <p class="sub">
-          {{ overview.today || '' }} · 销售额仅统计微信/余额实收（已扣退款，不含预定单）
+          {{ overview.today || '' }} · 销售额仅统计{{ rechargeOn ? '微信/余额' : '微信' }}实收（已扣退款，不含预定单）
           <span v-if="Number(overview.todayRefund || 0) > 0">
             · 今日退款 ¥{{ money(overview.todayRefund) }}
           </span>
@@ -371,7 +379,7 @@ watch(
       <button class="refresh" type="button" @click="loadOverview">刷新数据</button>
     </section>
 
-    <section class="kpi-grid">
+    <section class="kpi-grid" :class="{ 'kpi-grid--5': !rechargeOn }">
       <article v-for="item in kpis" :key="item.key" class="kpi" :class="`kpi--${item.tone}`">
         <div class="kpi-label">{{ item.label }}</div>
         <div class="kpi-value">
@@ -502,6 +510,10 @@ watch(
   gap: 12px;
 }
 
+.kpi-grid--5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .kpi {
   padding: 16px 16px 14px;
   border-radius: 14px;
@@ -622,7 +634,8 @@ watch(
 }
 
 @media (max-width: 1280px) {
-  .kpi-grid {
+  .kpi-grid,
+  .kpi-grid--5 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

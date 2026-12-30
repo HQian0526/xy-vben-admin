@@ -103,6 +103,7 @@ const uiForm = reactive({
   enableRecharge: 1,
   enableCod: 0,
   enablePoints: 0,
+  enableCatalogGuard: 0,
   orderBtnText: '立即购买',
   homeTabText: '逛店',
   listBtnText: '预定',
@@ -488,6 +489,7 @@ function fillUiForm(detail: any) {
   uiForm.enableRecharge = payOn ? rechargeSaved : 0;
   uiForm.enableCod = payOn && Number(detail.enableCod) === 1 ? 1 : 0;
   uiForm.enablePoints = Number(detail.enablePoints) === 1 ? 1 : 0;
+  uiForm.enableCatalogGuard = Number(detail.enableCatalogGuard) === 1 ? 1 : 0;
   uiForm.orderBtnText = String(detail.orderBtnText || preset.orderBtnText).trim() || preset.orderBtnText;
   uiForm.homeTabText = String(detail.homeTabText || preset.homeTabText).trim() || preset.homeTabText;
   uiForm.tabItems = parseTabItems(detail.tabBarConfig, uiForm.homeTabText);
@@ -760,6 +762,7 @@ const confirmUiDialog = async () => {
       enableRecharge: Number(uiForm.enablePay) === 1 ? Number(uiForm.enableRecharge) : 0,
       enableCod: Number(uiForm.enablePay) === 1 ? Number(uiForm.enableCod) : 0,
       enablePoints: Number(uiForm.enablePoints) === 1 ? 1 : 0,
+      enableCatalogGuard: Number(uiForm.enableCatalogGuard) === 1 ? 1 : 0,
       orderBtnText,
       homeTabText,
       tabBarConfig: JSON.stringify(tabItems),
@@ -1439,6 +1442,22 @@ onMounted(async () => {
             />
             <el-tooltip
               :content="$t('global.wxConfig.helpEnableCod')"
+              placement="top"
+              popper-class="wx-config-ui-help"
+            >
+              <el-icon class="field-tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </div>
+        </el-form-item>
+        <el-form-item :label="$t('global.wxConfig.enableCatalogGuard')">
+          <div class="field-with-tip">
+            <el-switch
+              v-model="uiForm.enableCatalogGuard"
+              :active-value="1"
+              :inactive-value="0"
+            />
+            <el-tooltip
+              :content="$t('global.wxConfig.helpEnableCatalogGuard')"
               placement="top"
               popper-class="wx-config-ui-help"
             >

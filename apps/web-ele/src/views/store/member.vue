@@ -11,12 +11,15 @@ import {
 } from '#/api';
 import { $t } from '#/locales';
 import { ensurePcStoreId, pcStoreId } from '#/store';
+import { loadStoreRechargeEnabled } from '#/utils/storeRecharge';
 
 const PHONE_REG = /^1[3-9]\d{9}$/;
 
 const querying = ref(false);
 const debiting = ref(false);
 const recharging = ref(false);
+const rechargeEnabled = ref(false);
+const rechargeReady = ref(false);
 const activeTab = ref('debit');
 const customer = ref<Record<string, any> | null>(null);
 const lookupTimer = ref<null | ReturnType<typeof setTimeout>>(null);
@@ -271,13 +274,24 @@ const handleRecharge = async () => {
 onMounted(async () => {
   await ensurePcStoreId();
   form.storeId = pcStoreId();
+  rechargeEnabled.value = await loadStoreRechargeEnabled();
+  rechargeReady.value = true;
 });
 </script>
 
 <template>
   <div class="pd5 member-page">
     <el-card class="member-card xy-scroll">
-      <el-form label-width="96px" class="lookup-form" @submit.prevent>
+      <el-empty
+        v-if="rechargeReady && !rechargeEnabled"
+        :description="$t('global.memberVerify.rechargeDisabled')"
+      />
+      <el-form
+        v-else-if="rechargeEnabled"
+        label-width="96px"
+        class="lookup-form"
+        @submit.prevent
+      >
         <el-form-item :label="$t('global.memberVerify.phone')" required>
           <div class="phone-row">
             <el-input
@@ -300,7 +314,7 @@ onMounted(async () => {
         </el-form-item>
       </el-form>
 
-      <div v-if="customer" class="info-card">
+      <div v-if="rechargeEnabled && customer" class="info-card">
         <div class="info-row">
           <span class="info-label">{{ $t('global.memberVerify.nickname') }}</span>
           <span class="info-value">{{ customer.nickname }}</span>
@@ -332,7 +346,7 @@ onMounted(async () => {
         />
       </div>
 
-      <el-tabs v-if="customer" v-model="activeTab" class="mgt20">
+      <el-tabs v-if="rechargeEnabled && customer" v-model="activeTab" class="mgt20">
         <el-tab-pane :label="$t('global.memberVerify.debitTitle')" name="debit">
           <el-form label-width="96px" @submit.prevent>
             <el-form-item :label="$t('global.memberVerify.debitAmount')" required>

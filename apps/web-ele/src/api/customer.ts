@@ -40,6 +40,16 @@ export function updateCustomerProfileApi(data: any) {
   return requestClient.put('/customerProfile/updateCustomer', data);
 }
 
+export function matchCustomerPhoneApi(param: { phone: string; storeId?: string | number }) {
+  return requestClient.get('/customerProfile/matchPhone', {
+    params: param,
+  });
+}
+
+export function addCustomerApi(data: any) {
+  return requestClient.post('/customerProfile/addCustomer', data);
+}
+
 export function getSupplierListApi(param: any) {
   return requestClient.get('/supplier/findSupplier', {
     params: param,
@@ -68,4 +78,24 @@ export function importSuppliersApi(data: { file: File; storeId?: string | number
 
 export function downloadSupplierImportTemplateApi() {
   return requestClient.download('/supplier/importTemplate');
+}
+
+export function saveSupplierInboundApi(data: any) {
+  return requestClient.post('/supplier/saveInbound', data);
+}
+
+export function updateSupplierInboundApi(data: any) {
+  return requestClient.put('/supplier/updateInbound', data);
+}
+
+export function getSupplierInboundListApi(param: any) {
+  return requestClient.get('/supplier/findInbound', {
+    params: param,
+  });
+}
+
+export function getSupplierInboundDetailApi(param: any) {
+  return requestClient.get('/supplier/inboundDetail', {
+    params: param,
+  });
 }

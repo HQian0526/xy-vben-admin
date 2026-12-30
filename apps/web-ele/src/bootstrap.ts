@@ -11,6 +11,7 @@ import { useTitle } from '@vueuse/core';
 import ElementPlus, { ElLoading } from 'element-plus';
 
 import { $t, setupI18n } from '#/locales';
+import { startVersionCheck } from '#/utils/versionCheck';
 
 import { initComponentAdapter } from './adapter/component';
 import { initSetupVbenForm } from './adapter/form';
@@ -78,6 +79,7 @@ async function bootstrap(namespace: string) {
   app.use(ElementPlus);
 
   app.mount('#app');
+  startVersionCheck();
 }
 
 export { bootstrap };

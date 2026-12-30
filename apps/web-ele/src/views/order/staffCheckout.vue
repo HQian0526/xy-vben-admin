@@ -9,6 +9,7 @@ import {
   matchStaffCustomerApi,
   previewStaffCheckoutApi,
   staffCheckoutApi,
+  suggestStaffCustomerApi,
 } from '#/api';
 import { $t } from '#/locales';
 import { pcStoreId } from '#/store';
@@ -38,6 +39,7 @@ const redeemTotal = ref(0);
 const redeemPage = reactive({ pageNum: 1, pageSize: 10 });
 const redeemRows = ref<any[]>([]);
 const matchedCustomer = ref<Record<string, any> | null>(null);
+let suggestTimer: ReturnType<typeof setTimeout> | null = null;
 const matchedRows = ref<any[]>([]);
 const matchVisible = ref(false);
 const declinedPhone = ref('');
@@ -122,6 +124,12 @@ function buildPayload() {
   if (!selectedItems.value.length) {
     throw new Error($t('global.order.pleaseSelectProduct'));
   }
+  const badPrice = selectedItems.value.some(
+    (item) => !Number.isFinite(Number(item.price)) || Number(item.price) < 0,
+  );
+  if (badPrice) {
+    throw new Error($t('global.order.priceInvalid'));
+  }
   const customer = matchedCustomer.value;
   const importedOnly = Number(customer?.importedOnly) === 1;
   return {
@@ -145,6 +153,7 @@ function buildPayload() {
       productId: String(item.productId),
       quantity: Number(item.quantity) || 1,
       redeemItemId: item.redeemItemId ? String(item.redeemItemId) : undefined,
+      price: Number(item.price),
     })),
   };
 }
@@ -186,7 +195,11 @@ async function loadProducts() {
       pageSize: productPage.pageSize,
     });
     if (res.code === 200) {
-      productRows.value = res.data?.list || [];
+      productRows.value = (res.data?.list || []).map((row: Record<string, any>) => ({
+        ...row,
+        pickPrice: Number(row.price || 0),
+        pickQty: 1,
+      }));
       productTotal.value = res.data?.total || 0;
     }
   } finally {
@@ -208,8 +221,51 @@ function applyMatchedCustomer(row: Record<string, any>) {
   form.contactName = row.contactName || '';
   form.contact = row.phone || form.contact;
   form.address = row.customerAddress || row.address || '';
+  lastCheckedPhone.value = normalizePhone(form.contact);
   matchVisible.value = false;
   refreshPreview();
+}
+
+function clearMatchedIfNameChanged() {
+  if (!matchedCustomer.value) {
+    return;
+  }
+  const selected = customerName(matchedCustomer.value);
+  if (String(form.customerName || '').trim() !== String(selected || '').trim()) {
+    matchedCustomer.value = null;
+  }
+}
+
+function queryCustomerSuggest(queryString: string, cb: (rows: any[]) => void) {
+  const keyword = String(queryString || '').trim();
+  if (suggestTimer) {
+    clearTimeout(suggestTimer);
+  }
+  if (!keyword) {
+    cb([]);
+    return;
+  }
+  suggestTimer = setTimeout(async () => {
+    try {
+      const res = await suggestStaffCustomerApi({
+        customerName: keyword,
+        storeId: pcStoreId() || undefined,
+      });
+      const list = res.code === 200 ? res.data || [] : [];
+      cb(
+        list.map((row: Record<string, any>) => ({
+          ...row,
+          value: customerName(row),
+        })),
+      );
+    } catch {
+      cb([]);
+    }
+  }, 250);
+}
+
+function onCustomerSuggestSelect(row: Record<string, any>) {
+  applyMatchedCustomer(row);
 }
 
 function keepManualCustomer() {
@@ -278,18 +334,93 @@ async function checkPhoneMatch() {
   }
 }
 
+function resolveCostPrice(row: Record<string, any>) {
+  // 与仓库毛利一致：整件用整件成本，单件用单件成本。整件成本未填时不拿单件成本乘换算数量。
+  const sellPack =
+    Number(row?.sellMode) === 2 ||
+    (Number(row?.packQty) > 1 && row?.packPrice != null && Number(row.price) === Number(row.packPrice));
+  const raw = sellPack ? row?.packPurchasePrice : row?.latestPurchasePrice;
+  const fallback = row?.latestPurchasePrice;
+  const value = raw == null || raw === '' ? fallback : raw;
+  if (value == null || value === '') {
+    return null;
+  }
+  const cost = Number(value);
+  return Number.isFinite(cost) ? cost : null;
+}
+
+function costPriceText(row: Record<string, any>) {
+  const cost = row?.costPrice == null || row.costPrice === ''
+    ? resolveCostPrice(row)
+    : Number(row.costPrice);
+  if (cost == null || !Number.isFinite(Number(cost))) {
+    return '--';
+  }
+  return Number(cost).toFixed(2);
+}
+
+function lineProfitText(row: Record<string, any>) {
+  if (row?.costPrice == null || row.costPrice === '') {
+    return '--';
+  }
+  const price = Number(row.price);
+  const cost = Number(row.costPrice);
+  const qty = Number(row.quantity || 0);
+  if (!Number.isFinite(price) || !Number.isFinite(cost) || !Number.isFinite(qty)) {
+    return '--';
+  }
+  return ((price - cost) * qty).toFixed(2);
+}
+
+function lineProfitRateText(row: Record<string, any>) {
+  if (row?.costPrice == null || row.costPrice === '') {
+    return '--';
+  }
+  const price = Number(row.price);
+  const cost = Number(row.costPrice);
+  if (!Number.isFinite(price) || !Number.isFinite(cost) || price === 0) {
+    return '--';
+  }
+  return `${(((price - cost) / price) * 100).toFixed(2)}%`;
+}
+
+function readPickQty(row: Record<string, any>) {
+  const qty = Number(row.pickQty);
+  if (!Number.isFinite(qty) || qty < 1) {
+    ElMessage.warning($t('global.order.quantityInvalid'));
+    return null;
+  }
+  return Math.floor(qty);
+}
+
+function readPickPrice(row: Record<string, any>) {
+  const price = Number(row.pickPrice);
+  if (!Number.isFinite(price) || price < 0) {
+    ElMessage.warning($t('global.order.priceInvalid'));
+    return null;
+  }
+  return Number(price.toFixed(2));
+}
+
 function addProduct(row: Record<string, any>) {
+  const quantity = readPickQty(row);
+  const price = readPickPrice(row);
+  if (quantity == null || price == null) {
+    return;
+  }
   const exist = selectedItems.value.find(
     (item) => !item.redeemItemId && String(item.productId) === String(row.productId),
   );
   if (exist) {
-    exist.quantity = Number(exist.quantity || 0) + 1;
+    exist.quantity = Number(exist.quantity || 0) + quantity;
+    exist.price = price;
   } else {
     selectedItems.value.push({
       productId: row.productId,
       productName: row.productName,
-      price: row.price,
-      quantity: 1,
+      price,
+      quantity,
+      costPrice: resolveCostPrice(row),
     });
   }
   refreshPreview();
@@ -312,7 +443,11 @@ async function loadRedeemItems() {
       pageSize: redeemPage.pageSize,
     });
     if (res.code === 200) {
-      redeemRows.value = res.data?.list || [];
+      redeemRows.value = (res.data?.list || []).map((row: Record<string, any>) => ({
+        ...row,
+        pickPrice: 0,
+        pickQty: 1,
+      }));
       redeemTotal.value = res.data?.total || 0;
     }
   } finally {
@@ -321,24 +456,45 @@ async function loadRedeemItems() {
 }
 
 function addRedeem(row: Record<string, any>) {
+  const quantity = readPickQty(row);
+  const price = readPickPrice(row);
+  if (quantity == null || price == null) {
+    return;
+  }
   const limit = Number(row.limitPerUser || 0);
   const exist = selectedItems.value.find((item) => String(item.redeemItemId) === String(row.id));
   if (exist) {
-    const next = Number(exist.quantity || 0) + 1;
+    const next = Number(exist.quantity || 0) + quantity;
     if (limit > 0 && next > limit) {
       ElMessage.warning($t('global.order.redeemLimitExceeded'));
       return;
     }
     exist.quantity = next;
+    exist.price = price;
   } else {
+    if (limit > 0 && quantity > limit) {
+      ElMessage.warning($t('global.order.redeemLimitExceeded'));
+      return;
+    }
     selectedItems.value.push({
       productId: row.productId,
       redeemItemId: row.id,
       productName: row.productName,
-      price: 0,
-      quantity: 1,
+      price,
+      quantity,
       limitPerUser: limit,
     });
+  }
+  refreshPreview();
+}
+
+function onPriceChange(row: Record<string, any>) {
+  const price = Number(row.price);
+  if (!Number.isFinite(price) || price < 0) {
+    row.price = 0;
+    ElMessage.warning($t('global.order.priceInvalid'));
+  } else {
+    row.price = Number(price.toFixed(2));
   }
   refreshPreview();
 }
@@ -397,11 +553,26 @@ async function submit() {
         </div>
         <el-form label-width="88px" class="staff-form">
           <el-form-item :label="$t('global.customerList.customerName')">
-            <el-input
+            <el-autocomplete
               v-model="form.customerName"
+              :fetch-suggestions="queryCustomerSuggest"
               :placeholder="$t('global.pleaseEnter') + $t('global.customerList.customerName')"
+              :trigger-on-focus="false"
+              clearable
+              class="customer-suggest"
+              value-key="value"
+              @select="onCustomerSuggestSelect"
+              @input="clearMatchedIfNameChanged"
               @blur="refreshPreview"
-            />
+            >
+              <template #default="{ item }">
+                <div class="customer-suggest-item">
+                  <span>{{ customerName(item) }}</span>
+                  <span v-if="item.contactName">{{ item.contactName }}</span>
+                  <span v-if="item.phone">{{ item.phone }}</span>
+                </div>
+              </template>
+            </el-autocomplete>
           </el-form-item>
           <el-form-item :label="$t('global.customerList.contactName')">
             <el-input
@@ -437,7 +608,7 @@ async function submit() {
           </div>
         </div>
         <el-table :data="selectedItems" border>
-          <el-table-column :label="$t('global.order.productName')" min-width="180">
+          <el-table-column :label="$t('global.order.productName')" min-width="120">
             <template #default="{ row }">
               <span>{{ row.productName }}</span>
               <el-tag v-if="row.redeemItemId" size="small" type="success" class="redeem-tag">
@@ -445,8 +616,27 @@ async function submit() {
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column :label="$t('global.order.price')" width="120">
-            <template #default="{ row }">{{ row.redeemItemId ? '0.00' : row.price }}</template>
+          <el-table-column :label="$t('global.order.costPrice')" width="100">
+            <template #default="{ row }">{{ costPriceText(row) }}</template>
+          </el-table-column>
+          <el-table-column :label="$t('global.order.profit')" width="100">
+            <template #default="{ row }">{{ lineProfitText(row) }}</template>
+          </el-table-column>
+          <el-table-column :label="$t('global.order.profitRate')" width="100">
+            <template #default="{ row }">{{ lineProfitRateText(row) }}</template>
+          </el-table-column>
+          <el-table-column :label="$t('global.order.sellingPrice')" width="150">
+            <template #default="{ row }">
+              <el-input-number
+                v-model="row.price"
+                :min="0"
+                :precision="2"
+                :step="0.1"
+                controls-position="right"
+                class="qty-input"
+                @change="onPriceChange(row)"
+              />
+            </template>
           </el-table-column>
           <el-table-column :label="$t('global.order.quantity')" width="150">
             <template #default="{ row }">
@@ -539,7 +729,7 @@ async function submit() {
     <el-dialog
       v-model="productVisible"
       :title="$t('global.order.selectProduct')"
-      width="760px"
+      width="980px"
       append-to-body
     >
       <div class="picker-search">
@@ -554,9 +744,34 @@ async function submit() {
         </el-button>
       </div>
       <el-table v-loading="productLoading" :data="productRows" border>
-        <el-table-column prop="productName" :label="$t('global.order.productName')" min-width="180" />
-        <el-table-column prop="price" :label="$t('global.order.price')" width="100" />
+        <el-table-column prop="productName" :label="$t('global.order.productName')" min-width="140" />
+        <el-table-column :label="$t('global.order.costPrice')" width="100">
+          <template #default="{ row }">{{ costPriceText(row) }}</template>
+        </el-table-column>
         <el-table-column prop="productNum" :label="$t('global.order.stock')" width="90" />
+        <el-table-column :label="$t('global.order.sellingPrice')" width="170">
+          <template #default="{ row }">
+            <el-input-number
+              v-model="row.pickPrice"
+              :min="0"
+              :precision="2"
+              :step="0.1"
+              controls-position="right"
+              class="picker-input"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column :label="$t('global.order.quantity')" width="160">
+          <template #default="{ row }">
+            <el-input-number
+              v-model="row.pickQty"
+              :min="1"
+              :precision="0"
+              controls-position="right"
+              class="picker-input"
+            />
+          </template>
+        </el-table-column>
         <el-table-column :label="$t('global.operation')" width="90">
           <template #default="{ row }">
             <el-button type="primary" link @click="addProduct(row)">{{ $t('global.btn.add') }}</el-button>
@@ -578,7 +793,7 @@ async function submit() {
     <el-dialog
       v-model="redeemVisible"
       :title="$t('global.order.selectRedeem')"
-      width="760px"
+      width="980px"
       append-to-body
     >
       <div class="picker-search">
@@ -593,13 +808,37 @@ async function submit() {
         </el-button>
       </div>
       <el-table v-loading="redeemLoading" :data="redeemRows" border>
-        <el-table-column prop="productName" :label="$t('global.order.productName')" min-width="180" />
-        <el-table-column :label="$t('global.order.redeemRule')" min-width="160">
+        <el-table-column prop="productName" :label="$t('global.order.productName')" min-width="160" />
+        <el-table-column :label="$t('global.order.redeemRule')" min-width="150">
           <template #default="{ row }">
             {{ row.costQty }}{{ row.costName || '瓶盖' }}兑{{ row.rewardQty || 1 }}件
           </template>
         </el-table-column>
-        <el-table-column prop="limitPerUser" :label="$t('global.order.redeemLimit')" width="100" />
+        <el-table-column prop="limitPerUser" :label="$t('global.order.redeemLimit')" width="90" />
+        <el-table-column :label="$t('global.order.sellingPrice')" width="170">
+          <template #default="{ row }">
+            <el-input-number
+              v-model="row.pickPrice"
+              :min="0"
+              :precision="2"
+              :step="0.1"
+              controls-position="right"
+              class="picker-input"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column :label="$t('global.order.quantity')" width="160">
+          <template #default="{ row }">
+            <el-input-number
+              v-model="row.pickQty"
+              :min="1"
+              :max="Number(row.limitPerUser) > 0 ? Number(row.limitPerUser) : undefined"
+              :precision="0"
+              controls-position="right"
+              class="picker-input"
+            />
+          </template>
+        </el-table-column>
         <el-table-column :label="$t('global.operation')" width="90">
           <template #default="{ row }">
             <el-button type="primary" link @click="addRedeem(row)">{{ $t('global.btn.add') }}</el-button>
@@ -692,7 +931,7 @@ async function submit() {
 .section-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .redeem-tag {
@@ -721,6 +960,16 @@ async function submit() {
   line-height: 32px;
 }
 
+.customer-suggest {
+  width: 100%;
+}
+
+.customer-suggest-item {
+  display: flex;
+  gap: 12px;
+  line-height: 22px;
+}
+
 .staff-form {
   width: 560px;
   max-width: 100%;
@@ -739,6 +988,7 @@ async function submit() {
   }
 
   :deep(.el-input),
+  :deep(.el-autocomplete),
   :deep(.el-input-number) {
     width: 100%;
   }
@@ -747,6 +997,10 @@ async function submit() {
 .qty-input,
 .discount-input {
   width: 140px !important;
+}
+
+.picker-input {
+  width: 100% !important;
 }
 
 .pay-amount {

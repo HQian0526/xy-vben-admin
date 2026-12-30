@@ -34,6 +34,7 @@ import { getDict, toRelativeFilePath } from '#/utils';
 const storeUi = reactive({
   showStock: true,
   enablePay: true,
+  enableRecharge: true,
   miniappType: 1,
 });
 
@@ -42,6 +43,9 @@ const usesWarehouse = computed(
   () => showStockField.value && Number(storeUi.miniappType) !== 2,
 );
 const showPayFields = computed(() => storeUi.enablePay);
+const showMemberPrice = computed(
+  () => storeUi.enablePay && storeUi.enableRecharge,
+);
 
 function flagOn(value: any, fallback: boolean) {
   if (value === undefined || value === null || value === '') {
@@ -60,6 +64,7 @@ async function loadStoreUi(storeId?: any) {
   if (!id) {
     storeUi.showStock = true;
     storeUi.enablePay = true;
+    storeUi.enableRecharge = true;
     storeUi.miniappType = 1;
     return;
   }
@@ -80,6 +85,8 @@ async function loadStoreUi(storeId?: any) {
     const defaultFlag = Number(store.miniappType) !== 2;
     storeUi.showStock = flagOn(store.showStock, defaultFlag);
     storeUi.enablePay = flagOn(store.enablePay, true);
+    storeUi.enableRecharge =
+      storeUi.enablePay && flagOn(store.enableRecharge, true);
     storeUi.miniappType = Number(store.miniappType) === 2 ? 2 : 1;
   } catch (error) {
     console.log(error);
@@ -124,8 +131,7 @@ const shelfPage = reactive({
 const shelfSelectedMap = reactive<Record<string, any>>({});
 let shelfRestoring = false;
 // 表格配置
-const tableConfig = reactive({
-  list: [
+const tableColumns = [
     {
       prop: 'productImg',
       label: $t('global.product.productImg'),
@@ -215,8 +221,12 @@ const tableConfig = reactive({
         },
       ],
     },
-  ],
-});
+];
+const tableConfig = computed(() => ({
+  list: tableColumns.filter(
+    (col) => col.prop !== 'memberPrice' || showMemberPrice.value,
+  ),
+}));
 // 表格数据
 const list = reactive<any[]>([]);
 
@@ -368,8 +378,11 @@ const editConfig = computed(() =>
         return showStockField.value;
       }
       // 未开启「是否接入支付功能」→ 不显示价格、会员价
-      if (item.name === 'price' || item.name === 'memberPrice') {
+      if (item.name === 'price') {
         return showPayFields.value;
+      }
+      if (item.name === 'memberPrice') {
+        return showMemberPrice.value;
       }
       const mode = Number(formInfo.value?.sellMode);
       const packQty = Number(formInfo.value?.packQty || 0);
@@ -442,13 +455,15 @@ const editRules = computed<Record<string, any>>(() => {
         trigger: 'blur',
       },
     ];
-    rules.memberPrice = [
-      {
-        pattern: /^\d+(\.\d+)?$/,
-        message: `${$t('global.pleaseEnter')}数字`,
-        trigger: 'blur',
-      },
-    ];
+    if (showMemberPrice.value) {
+      rules.memberPrice = [
+        {
+          pattern: /^\d+(\.\d+)?$/,
+          message: `${$t('global.pleaseEnter')}数字`,
+          trigger: 'blur',
+        },
+      ];
+    }
   }
   return rules;
 });
@@ -636,6 +651,7 @@ const confirmDialog = async (title: string, data: any) => {
         : Number(data.memberPrice),
   };
   if (
+    showMemberPrice.value &&
     payload.memberPrice > 0 &&
     Number(payload.price) > 0 &&
     payload.memberPrice >= Number(payload.price)
@@ -652,6 +668,8 @@ const confirmDialog = async (title: string, data: any) => {
   // 店铺未开启对应权限时，不提交相关字段（后端保留原值 / 走默认值）
   if (!showPayFields.value) {
     delete payload.price;
+    delete payload.memberPrice;
+  } else if (!showMemberPrice.value) {
     delete payload.memberPrice;
   }
   if (!showStockField.value || title !== $t('global.btn.add')) {
@@ -706,7 +724,7 @@ const confirmDialog = async (title: string, data: any) => {
     return;
   }
   if (
-    showPayFields.value &&
+    showMemberPrice.value &&
     payload.memberPrice > 0 &&
     Number.isFinite(priceValue) &&
     priceValue > 0 &&

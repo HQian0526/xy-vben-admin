@@ -10,6 +10,7 @@ export const overridesPreferences = defineOverridesPreferences({
   app: {
     name: '萤小铺',
     defaultHomePath: '/dashboard/index',
+    enableCheckUpdates: false,
   },
   copyright: {
     companyName: '广州市星萤网络有限公司',
